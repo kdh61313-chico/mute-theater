@@ -1,17 +1,21 @@
 // 내 클립 보관함 (이 브라우저의 IndexedDB) + .dub 파일 입출력
 const open = () => new Promise((ok, no) => {
-  const r = indexedDB.open('mute-theater', 1);
-  r.onupgradeneeded = () => r.result.createObjectStore('clips', { keyPath: 'id' });
+  const r = indexedDB.open('mute-theater', 2);
+  r.onupgradeneeded = () => { for (const n of ['clips', 'works']) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n, { keyPath: 'id' }); };
+  r.onblocked = () => no(new Error('다른 탭에 열린 무음극장을 닫고 다시 해 주세요.'));
   r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
 });
-async function tx(mode, fn) {
+async function tx(mode, fn, name = 'clips') {
   const db = await open();
-  try { return await new Promise((ok, no) => { const t = db.transaction('clips', mode), q = fn(t.objectStore('clips')); t.oncomplete = () => ok(q.result); t.onerror = t.onabort = () => no(t.error); }); }
+  try { return await new Promise((ok, no) => { const t = db.transaction(name, mode), q = fn(t.objectStore(name)); t.oncomplete = () => ok(q.result); t.onerror = t.onabort = () => no(t.error); }); }
   finally { db.close(); }
 }
 export const listClips = () => tx('readonly', s => s.getAll());
 export const saveClip = c => tx('readwrite', s => s.put(c));
 export const deleteClip = id => tx('readwrite', s => s.delete(id));
+export const listWorks = () => tx('readonly', s => s.getAll(), 'works');
+export const saveWork = w => tx('readwrite', s => s.put(w), 'works');
+export const deleteWork = id => tx('readwrite', s => s.delete(id), 'works');
 
 const num = (v, d = 0) => Number.isFinite(+v) ? +v : d;
 // 밖에서 온 클립 정보는 필요한 필드만, 정해진 형태로만 받아들인다

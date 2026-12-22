@@ -32,16 +32,21 @@ export class Net {
     this.peer.on('connection', c => c.on('open', () => this.#wire(c)));
   }
   async joinRoom(code) {
-    this.code = code.trim().toUpperCase(); await this.open(undefined);
-    await new Promise((ok, no) => {
+    this.code = code.trim().toUpperCase(); await this.open(undefined); await this.link();
+  }
+  // 방장에게 연결한다. 끊긴 뒤에는 같은 id로 다시 부를 수 있다
+  async link(ms = 20000) {
+    if (this.peer.destroyed) throw new Error('연결이 닫혔어요.');
+    const was = this.on.error;
+    try { await new Promise((ok, no) => {
       const c = this.peer.connect(PREFIX + this.code.toLowerCase(), { reliable: true });
-      const t = setTimeout(() => no(new Error('방장과 연결하지 못했어요. 회사·학교 와이파이라면 휴대폰 핫스팟으로 바꿔 보세요.')), 20000);
+      const t = setTimeout(() => { no(new Error('방장과 연결하지 못했어요. 회사·학교 와이파이라면 휴대폰 핫스팟으로 바꿔 보세요.')); c?.close(); }, ms);
       this.on.error = e => { clearTimeout(t); no(e); };
-      c.on('open', () => { clearTimeout(t); this.on.error = null; this.hostId = c.peer; this.#wire(c); ok(); });
-    });
+      c.on('open', () => { clearTimeout(t); this.hostId = c.peer; this.#wire(c); ok(); });
+    }); } finally { this.on.error = was; }
   }
   #wire(c) {
-    this.conns.set(c.peer, c);
+    const old = this.conns.get(c.peer); this.conns.set(c.peer, c); if (old && old !== c) old.close();
     c.on('data', m => this.#recv(c.peer, m));
     const bye = () => { if (this.conns.get(c.peer) !== c) return; this.conns.delete(c.peer); this.hang(c.peer); this.emit('leave', c.peer); };
     c.on('close', bye); c.on('error', bye);
@@ -66,6 +71,7 @@ export class Net {
       c.send({ k: 'b', id, i, n, meta: i ? null : meta, d: buf.slice(i * S, (i + 1) * S) });
     }
   }
+  drop(id) { const c = this.conns.get(id); this.conns.delete(id); this.hang(id); c?.close(); }
   callAll(ids) { for (const id of ids) if (id !== this.id && !this.calls.has(id)) { const c = this.peer.call(id, chatOut); if (c) this.#voice(c); } }
   #voice(c) {
     const a = new Audio(); a.autoplay = true; a.muted = this.muted; a.volume = this.vol ?? 1; this.calls.set(c.peer, { c, a });
