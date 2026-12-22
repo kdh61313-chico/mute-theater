@@ -1,0 +1,150 @@
+// 방 상태와 진행. 방장 브라우저가 판정하고 전체 상태를 모두에게 보낸다.
+import { Net } from './net.js';
+import { COLORS, shuffle, sleep } from './util.js';
+import { cleanMeta, metaOf, unpackClip, packClip } from './store.js';
+import { builtinById } from './stage.js';
+export const MAX = 8;
+export const MODES = { together: ['동시 녹음', '각자 따로 녹음하고, 상영회에서 처음 합쳐 들어요.'], story: ['이어 녹음', '대사 순서대로 한 명씩. 바로 앞 대사 소리만 듣고 이어가요.'], versus: ['맞대결', '한 배역을 두 명이 연기하고 투표로 승자를 가려요.'] };
+
+export function tasksOf(S) {
+  const c = S.clip; if (!c) return [];
+  if (S.mode === 'story') return c.lines.map((l, i) => ({ key: 'L' + i, line: l, c: l.c, pid: S.cast[l.c]?.[0], from: Math.max(0, l.s - 1), to: Math.min(c.dur, l.e + 0.7) }));
+  return c.chars.flatMap(ch => (S.cast[ch.id] || []).slice(0, S.mode === 'versus' && S.vs === ch.id ? 2 : 1).filter(Boolean)
+    .map((pid, i) => ({ key: ch.id + '|' + pid, c: ch.id, pid, from: 0, to: c.dur, cut: S.mode === 'versus' && S.vs === ch.id ? 'AB'[i] : null })));
+}
+export const pending = S => { const t = tasksOf(S).filter(t => !S.done[t.key]); return S.mode === 'story' ? t.slice(0, 1) : t; };
+
+export class Room {
+  constructor(name, ui) { this.name = name; this.ui = ui; this.takes = new Map(); this.clips = new Map(); this.round = -1; this.net = null; }
+  static fresh() { return { phase: 'lobby', round: 0, players: [], mode: 'together', subs: true, clip: null, cast: {}, vs: null, done: {}, voted: [], result: null, wins: {}, hs: {} }; }
+  async host() { this.isHost = true; const n = this.net = new Net(); this.#wire(); await n.hostRoom(); this.me = n.id; this.S = Room.fresh(); this.#add(this.me, this.name); this.push(); }
+  solo() { this.isHost = true; this.me = 'solo'; this.S = Room.fresh(); this.#add('solo', this.name); this.push(); }
+  async join(code) { const n = this.net = new Net(); this.#wire(); await n.joinRoom(code); this.me = n.id; n.on.error = e => this.ui.toast(e.message, true); this.act({ a: 'hello', name: this.name }); }
+  #wire() {
+    const n = this.net;
+    n.on.msg = (from, d) => { let m; try { m = JSON.parse(d); } catch { return; } if (this.isHost) this.#handle(from, m); else if (from === n.hostId) this.#fromHost(m); };
+    n.on.bin = (from, meta, buf) => this.#bin(from, meta, buf).catch(e => { console.error(e); this.ui.toast('받은 파일을 읽지 못했어요: ' + e.message, true); });
+    n.on.progress = (f, meta, p) => { if (meta?.k !== 'take') this.ui.progress?.(p); };
+    n.on.leave = id => { if (this.isHost) this.#gone(id); else if (id === n.hostId) this.ui.ended('방장과 연결이 끊겨서 방이 닫혔어요.'); };
+    n.on.error = e => this.ui.toast(e.message, true);
+  }
+  leave() { this.net?.close(); this.net = null; this.dead = true; }
+  act(m) { if (this.isHost) this.#handle(this.me, m); else this.net?.send(JSON.stringify(m)); }
+  name_(pid) { return this.S.players.find(p => p.id === pid)?.name || '나간 사람'; }
+  // ── 모두 ──
+  #apply(S) {
+    this.S = S;
+    if (S.round !== this.round) { this.round = S.round; this.takes.clear(); this.sent = null; }
+    if (!this.isHost) this.net.callAll(S.players.slice(0, S.players.findIndex(p => p.id === this.me)).map(p => p.id));
+    if (S.phase === 'load') this.#ensureClip();
+    if (S.phase === 'premiere') this.#checkLoaded();
+    this.ui.state(S);
+  }
+  #ensureClip() {
+    if (this.sent === 'load' + this.round) return; this.sent = 'load' + this.round;
+    setTimeout(() => this.act(this.clip() ? { a: 'ready' } : { a: 'need' }));
+  }
+  clip() { const m = this.S.clip; if (!m) return null; if (m.builtin) return builtinById(m.id); const v = this.clips.get(m.id + m.rev); return v ? { ...m, video: v } : null; }
+  #checkLoaded() {
+    if (this.sent === 'pre' + this.round) return;
+    if (this.clip() && tasksOf(this.S).every(t => this.S.done[t.key] !== 1 || this.takes.has(t.key))) { this.sent = 'pre' + this.round; setTimeout(() => this.act({ a: 'loaded' })); }
+  }
+  submit(take) {   // {key,c,start,score,pcm}
+    const { pcm, buf, ...meta } = take, bytes = pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength);
+    if (this.isHost) this.#take(this.me, meta, bytes); else { this.takes.set(meta.key, { ...meta, pid: this.me, pcm }); this.net.sendBin({ k: 'take', ...meta, round: this.round }, bytes, this.net.hostId); }
+  }
+  async proposeClip(c) { await this.net.sendBin({ k: 'propose' }, await packClip(c).arrayBuffer(), this.net.hostId); }
+  async #bin(from, meta, buf) {
+    if (meta.k === 'take') {
+      if (this.isHost) { if (meta.round === this.S.round) this.#take(from, meta, buf); }
+      else if (from === this.net.hostId && meta.round === this.round) { this.#keep(meta, meta.pid, buf); if (this.S.phase === 'premiere') this.#checkLoaded(); this.ui.take?.(meta.key); }
+    } else if (meta.k === 'clip' && from === this.net.hostId) { this.clips.set(meta.id, new Blob([buf], { type: 'video/mp4' })); this.act({ a: 'ready' }); this.ui.progress?.(1); }
+    else if (meta.k === 'propose' && this.isHost) { const c = await unpackClip(new Blob([buf])); this.ui.proposed(c, this.name_(from)); }
+  }
+  #keep(meta, pid, buf) { this.takes.set(meta.key, { key: meta.key, c: meta.c, pid, start: +meta.start || 0, score: Math.max(0, Math.min(100, Math.round(+meta.score) || 0)), pcm: new Int16Array(buf) }); }
+  #fromHost(m) {
+    if (m.t === 'state') { if (m.S.players.some(p => p.id === this.me)) this.#apply(m.S); }
+    else if (m.t === 'full') { this.ui.ended(m.why); }
+    else this.#event(m);
+  }
+  #event(m) { if (m.t === 'go') this.ui.go(m.cut, m.again); if (m.t === 'react') this.ui.react(m.pid, m.e); if (m.t === 'chat') this.ui.chat(m.pid, m.name, m.text); }
+  // ── 방장 ──
+  push() { if (this.dead) return; const j = JSON.stringify(this.S); this.net?.send(JSON.stringify({ t: 'state', S: JSON.parse(j) })); this.#apply(JSON.parse(j)); }
+  #all(m) { this.net?.send(JSON.stringify(m)); this.#event(m); }
+  #add(id, name) {
+    const S = this.S, used = S.players.map(p => p.color); let n = String(name || '손님').trim().slice(0, 12) || '손님', b = n, i = 2;
+    while (S.players.some(p => p.name === n)) n = b + i++;
+    S.players.push({ id, name: n, color: COLORS.find(c => !used.includes(c)) || COLORS[0], mic: true, late: S.phase !== 'lobby' });
+  }
+  setClip(c) {
+    const S = this.S; if (c.builtin) S.clip = metaOf(c), S.clip.shots = undefined; else { S.clip = metaOf(c); this.clips.set(c.id + c.rev, c.video); }
+    S.cast = {}; S.vs = c.chars[0]?.id; if (S.mode === 'story' && !c.lines.length) S.mode = 'together'; this.push();
+  }
+  set(o) { Object.assign(this.S, o); this.push(); }
+  castTo(c, slot, pid) { const a = [...(this.S.cast[c] || [])]; a[slot] = pid || null; if (pid && a[1 - slot] === pid) a[1 - slot] = null; this.S.cast[c] = a; this.push(); }
+  deal() {
+    const S = this.S, bag = []; S.cast = {}; const next = () => { if (!bag.length) bag.push(...shuffle(S.players.map(p => p.id))); return bag.pop(); };
+    for (const c of shuffle(S.clip.chars)) S.cast[c.id] = [next()];
+    if (S.mode === 'versus' && S.players.length > 1) S.cast[S.vs][1] = shuffle(S.players.map(p => p.id).filter(p => p !== S.cast[S.vs][0]))[0];
+    this.push();
+  }
+  start() {
+    const S = this.S; if (!S.clip || S.phase !== 'lobby') return;
+    if (S.mode === 'versus') { if (S.players.length < 2) return this.ui.toast('맞대결은 두 명부터 할 수 있어요.', true); const a = S.cast[S.vs] || []; if (!a[0] || !a[1]) return this.ui.toast('맞대결 배역에 두 명을 정해 주세요.', true); }
+    const load = p => S.clip.chars.filter(c => S.cast[c.id]?.includes(p.id)).length;
+    for (const c of S.clip.chars) if (!S.cast[c.id]?.[0]) (S.cast[c.id] = S.cast[c.id] || [])[0] = shuffle(S.players).sort((a, b) => load(a) - load(b))[0].id;
+    S.round++; S.phase = 'load'; S.done = {}; S.voted = []; S.result = null; S.hs = {}; S.players.forEach(p => { p.late = false; p.ok = false; }); this.votes = {}; this.push();
+  }
+  toLobby() { this.S.phase = 'lobby'; this.S.done = {}; this.S.players.forEach(p => { p.late = false; }); this.push(); }
+  skipWait() { for (const t of tasksOf(this.S)) this.S.done[t.key] ||= 2; this.#next(); }
+  again(cut) { this.#all({ t: 'go', cut, again: true }); }
+  #next() {
+    const S = this.S, live = S.players.filter(p => !p.late);
+    if (S.phase === 'load' && live.every(p => p.ok)) S.phase = 'record';
+    if (S.phase === 'record') { for (const t of tasksOf(S)) if (!S.players.some(p => p.id === t.pid)) S.done[t.key] ||= 2; if (!pending(S).length) { S.phase = 'premiere'; live.forEach(p => { p.ok = false; }); const r = S.round; clearTimeout(this.goT); this.goT = setTimeout(() => { if (this.S.round === r) this.#go(); }, 45000); } }
+    this.push();
+    if (S.phase === 'premiere') this.#tryGo();
+  }
+  #tryGo() { if (this.S.players.filter(p => !p.late).every(p => p.ok)) this.#go(); }
+  #go() { if (this.S.phase !== 'premiere' || this.gone_ === this.S.round) return; this.gone_ = this.S.round; clearTimeout(this.goT); this.#all({ t: 'go', cut: this.S.mode === 'versus' ? 'A' : null }); }
+  premiereDone() {
+    const S = this.S; if (S.phase !== 'premiere') return;
+    if (S.players.filter(p => !p.late).length < 2) return this.#tally(); S.phase = 'vote'; this.push();
+  }
+  #tally() {
+    const S = this.S, best = {}, ab = { A: 0, B: 0 }; for (const v of Object.values(this.votes || {})) { if (v.best) best[v.best] = (best[v.best] || 0) + 1; if (v.ab) ab[v.ab]++; }
+    const top = Math.max(0, ...Object.values(best)), win = top ? Object.keys(best).filter(k => best[k] === top) : [], duel = S.mode === 'versus' ? (ab.A === ab.B ? 'draw' : ab.A > ab.B ? 'A' : 'B') : null;
+    for (const w of win) S.wins[w] = (S.wins[w] || 0) + 1;
+    if (duel && duel !== 'draw') { const p = S.cast[S.vs][duel === 'A' ? 0 : 1]; S.wins[p] = (S.wins[p] || 0) + 1; }
+    S.result = { best, win, ab, duel }; S.phase = 'result'; this.push();
+  }
+  closeVote() { if (this.S.phase === 'vote') this.#tally(); }
+  #take(pid, meta, buf) {
+    const S = this.S, t = pending(S).find(t => t.key === meta.key && t.pid === pid); if (S.phase !== 'record' || !t || buf.byteLength > 1.2e7) return;
+    this.#keep({ ...meta, c: t.c }, pid, buf); const k = this.takes.get(t.key), out = { k: 'take', key: k.key, c: k.c, pid, start: k.start, score: k.score, round: S.round };
+    for (const id of this.net?.conns.keys() || []) if (id !== pid) this.net.sendBin(out, buf, id);
+    S.done[t.key] = 1; this.#next();
+  }
+  #gone(id) { const S = this.S; if (!S.players.some(p => p.id === id)) return; const n = this.name_(id); S.players = S.players.filter(p => p.id !== id); if (S.phase === 'lobby') for (const c in S.cast) S.cast[c] = S.cast[c].map(p => p === id ? null : p); this.ui.toast(n + ' 님이 나갔어요.'); if (S.phase === 'vote' && this.#voted()) return this.#tally(); this.#next(); }
+  #voted() { return this.S.players.filter(p => !p.late).every(p => this.votes[p.id]); }
+  async #handle(pid, m) {
+    const S = this.S, p = S.players.find(p => p.id === pid);
+    if (m.a === 'hello' && !p) {
+      if (S.players.length >= MAX) { this.net.send(JSON.stringify({ t: 'full', why: '방이 꽉 찼어요. (최대 8명)' }), pid); await sleep(500); this.net.conns.get(pid)?.close(); return; }
+      this.#add(pid, m.name); this.push(); this.#all({ t: 'chat', pid: null, name: '', text: `${this.name_(pid)} 님이 들어왔어요.` }); return;
+    }
+    if (!p) return;
+    switch (m.a) {
+      case 'mic': p.mic = !!m.on; this.push(); break;
+      case 'claim': { if (S.phase !== 'lobby' || !S.clip?.chars.some(c => c.id === m.c)) break; const a = S.cast[m.c] || [], i = a.indexOf(pid); if (i >= 0) this.castTo(m.c, i, null); else { const n = S.mode === 'versus' && S.vs === m.c ? 2 : 1; for (let k = 0; k < n; k++) if (!a[k]) { this.castTo(m.c, k, pid); break; } } break; }
+      case 'need': { const c = this.clip(); if (c?.video) this.net.sendBin({ k: 'clip', id: c.id + c.rev }, await c.video.arrayBuffer(), pid); break; }
+      case 'ready': if (S.phase === 'load') { p.ok = true; this.#next(); } break;
+      case 'loaded': if (S.phase === 'premiere') { p.ok = true; this.#tryGo(); } break;
+      case 'vote': if (S.phase === 'vote' && !p.late && !this.votes[pid]) { this.votes[pid] = { best: S.players.some(q => q.id === m.best) && m.best !== pid ? m.best : null, ab: ['A', 'B'].includes(m.ab) ? m.ab : null }; S.voted.push(pid); if (this.#voted()) this.#tally(); else this.push(); } break;
+      case 'react': if (typeof m.e === 'string' && m.e.length < 9) this.#all({ t: 'react', pid, e: m.e }); break;
+      case 'chat': { const t = String(m.text || '').trim().slice(0, 200); if (t) this.#all({ t: 'chat', pid, name: p.name, text: t }); break; }
+      case 'score': { const v = +m.v; if (!Number.isFinite(v)) break; const c = S.hs[m.g]; if (['react', 'seven', 'pop', 'nums'].includes(m.g) && (!c || (m.g === 'pop' ? v > c.v : v < c.v))) { S.hs[m.g] = { name: p.name, v }; this.push(); } break; }
+    }
+  }
+}
+export { cleanMeta };
