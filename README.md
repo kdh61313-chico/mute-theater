@@ -49,3 +49,14 @@ python3 -m http.server 8000
 
 - 영화 장면: Sintel, Tears of Steel © Blender Foundation, CC BY 3.0. 자세한 내용은 `clips/credits.html`에 있습니다.
 - [PeerJS](https://peerjs.com) (MIT), [Mediabunny](https://mediabunny.dev) (MPL-2.0), [ONNX Runtime Web](https://onnxruntime.ai) (MIT), [Spleeter](https://github.com/deezer/spleeter) 모델 (MIT). 라이선스 전문은 `vendor/`에 있습니다.
+
+## 장면 탭과 재미 규칙
+
+- **애니 / 밈 / 영화**: 자유 이용이 허락된(CC BY) 작품의 장면입니다. 출처는 `clips/credits.html`에 있습니다.
+- **재미 규칙**: 비밀 미션, 눈 가리고 녹음, 랜덤 목소리를 섞어 쓸 수 있습니다.
+- **효과음**: 녹음 중에 버튼이나 숫자 키(1~0)를 누르면 그 순간에 들어갑니다.
+
+## API 키
+
+이 게임은 API 키를 쓰지 않습니다. AI 목소리 지우기는 각자의 브라우저 안에서 돌아갑니다.
+이 사이트는 누구나 파일을 볼 수 있는 정적 페이지라서, `.env`로도 키를 숨길 수 없습니다. 나중에라도 키를 코드에 넣지 마세요.

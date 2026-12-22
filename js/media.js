@@ -49,7 +49,7 @@ export async function exportMovie(clip, bgm, takes, subs, onProgress) {
   let last = null;
   for (let i = 0; i < n; i++) {
     if (frames) { const f = await frames.next(); if (f.value) last = f.value.canvas; }
-    paint(g, clip, i / fps, last, mouth, subs); if (clip.film && i < fps * 4) { g.font = '500 22px sans-serif'; g.textAlign = 'left'; g.lineWidth = 5; g.strokeStyle = '#000'; g.fillStyle = '#fff'; const s = `장면: ${clip.film} © Blender Foundation, CC BY 3.0`; g.strokeText(s, 24, 36); g.fillText(s, 24, 36); } await vs.add(i / fps, 1 / fps); if (i % 10 === 0) onProgress?.(i / n);
+    paint(g, clip, i / fps, last, mouth, subs); if (clip.film && i < fps * 4) { g.font = '500 22px sans-serif'; g.textAlign = 'left'; g.lineWidth = 5; g.strokeStyle = '#000'; g.fillStyle = '#fff'; const s = `장면: ${clip.film} ${clip.credit || '© Blender Foundation, CC BY 3.0'}`; g.strokeText(s, 24, 36); g.fillText(s, 24, 36); } await vs.add(i / fps, 1 / fps); if (i % 10 === 0) onProgress?.(i / n);
   }
   vs.close(); await audio; await output.finalize();
   return new Blob([target.buffer], { type: 'video/mp4' });
