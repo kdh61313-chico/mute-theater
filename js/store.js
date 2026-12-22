@@ -45,7 +45,7 @@ export async function unpackClip(blob) {
 let stock = null;
 export const stockList = () => stock ||= fetch('clips/index.json').then(r => { if (!r.ok) throw new Error(); return r.json(); }).then(l => l.map(c => ({ ...c, thumb: `clips/${c.id}.jpg` }))).catch(() => { stock = null; return []; });
 export async function stockFiles(id) {
-  if (!/^m-[a-z]+$/.test(id)) throw new Error('없는 장면이에요.');
+  if (!/^mm?-[a-z]+$/.test(id)) throw new Error('없는 장면이에요.');
   const get = async (f, type) => { const r = await fetch(`clips/${id}.${f}`); if (!r.ok) throw new Error('장면을 내려받지 못했어요.'); return new Blob([await r.arrayBuffer()], { type }); };
   const [video, bed] = await Promise.all([get('mp4', 'video/mp4'), get('m4a', 'audio/mp4')]); return { video, bed };
 }

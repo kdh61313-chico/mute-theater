@@ -35,6 +35,10 @@ export function paint(g, clip, t, src, mouth, subs) {
     if (w) { const k = Math.min(W / w, H / h); g.drawImage(src, (W - w * k) / 2, (H - h * k) / 2, w * k, h * k); }
   }
   if (subs) drawSub(g, clip, t);
+  if (clip.sting && t >= clip.sting.t) {   // 밈 장면의 마무리 자막
+    const k = Math.min(1, (t - clip.sting.t) / 0.18), z = 1.5 - 0.5 * k; g.fillStyle = `rgba(0,0,0,${0.5 * k})`; g.fillRect(0, 0, W, H);
+    g.save(); g.translate(W / 2, H / 2 + 20); g.rotate(-0.035); g.scale(z, z); g.globalAlpha = k; g.font = `400 84px "Black Han Sans", ${FONT}`; g.textAlign = 'center'; g.lineJoin = 'round'; g.lineWidth = 16; g.strokeStyle = '#000'; g.fillStyle = '#ffd23f'; g.strokeText(clip.sting.text, 0, 0, W - 120); g.fillText(clip.sting.text, 0, 0, W - 120); g.restore();
+  }
 }
 
 export class Stage {

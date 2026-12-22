@@ -16,8 +16,10 @@ export function findLines(voice) {
   for (let i = 0; i + h <= voice.length; i += h) { let s = 0; for (let j = i; j < i + h; j++) { lp += 0.4 * (voice[j] - lp); hp += 0.03 * (lp - hp); const v = lp - hp; s += v * v; } r.push(Math.sqrt(s / h)); }
   const top = [...r].sort((a, b) => a - b)[Math.floor(r.length * 0.95)] || 0; if (top < 0.002) return [];
   const th = top * 0.16, out = [];
-  r.forEach((v, i) => { if (v <= th) return; const t = i * 0.05, l = out.at(-1); if (l && t - l.e < 0.4 && t - l.s < 7) l.e = t + 0.05; else out.push({ s: t, e: t + 0.05 }); });
-  return out.filter(l => l.e - l.s >= 0.25).map(l => ({ s: Math.max(0, l.s - 0.05), e: l.e + 0.1, t: '' }));
+  r.forEach((v, i) => { if (v <= th) return; const t = i * 0.05, l = out.at(-1); if (l && t - l.e < 0.24) l.e = t + 0.05; else out.push({ s: t, e: t + 0.05 }); });
+  // 너무 긴 칸은 가장 조용한 순간에서 다시 나눈다
+  for (let i = 0; i < out.length; i++) { const l = out[i]; if (l.e - l.s < 3.2) continue; const a = Math.round((l.s + 0.9) / 0.05), b = Math.round((l.e - 0.9) / 0.05); let k = -1, m = top * 0.3; for (let j = a; j < b; j++) { const v = (r[j - 1] + r[j] + r[j + 1]) / 3; if (v < m) { m = v; k = j; } } if (k > 0) { out.splice(i + 1, 0, { s: (k + 1) * 0.05, e: l.e }); l.e = k * 0.05; i--; } }
+  return out.filter(l => l.e - l.s >= 0.25).map((l, i, a) => ({ s: Math.max(0, l.s - 0.05), e: Math.min(l.e + 0.1, a[i + 1] ? Math.max(l.e, a[i + 1].s - 0.06) : 1e9), t: '' }));
 }
 function pitchOf(x, s, e) {
   const sr = 44100, D = 4, n = 1024, f0 = []; for (let t = s; t < e; t += 0.06) {

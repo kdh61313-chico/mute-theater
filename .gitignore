@@ -1,0 +1,17 @@
+# 비밀값 (이 게임은 API 키를 쓰지 않지만, 실수로 올라가지 않게 막아 둔다)
+.env
+.env.*
+*.pem
+*.key
+
+# 직접 만든 클립과 원본 영상은 저장소에 올리지 않는다
+*.dub
+*.mkv
+*.webm
+*.mov
+*.mp4
+!clips/m-*.mp4
+!clips/mm-*.mp4
+
+.DS_Store
+node_modules/

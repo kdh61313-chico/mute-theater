@@ -1,11 +1,15 @@
 // 방 상태와 진행. 방장 브라우저가 판정하고 전체 상태를 모두에게 보낸다.
 import { Net } from './net.js';
 import { COLORS, shuffle, sleep } from './util.js';
+import { FX } from './audio.js';
+import { SFX } from './sfx.js';
 import { cleanMeta, metaOf, unpackClip, packClip, stockFiles } from './store.js';
 import { builtinById } from './stage.js';
 export const MAX = 8;
 export const MODES = { together: ['동시 녹음', '각자 따로 녹음하고, 상영회에서 처음 합쳐 들어요.'], story: ['이어 녹음', '대사 순서대로 한 명씩. 바로 앞 대사 소리만 듣고 이어가요.'], versus: ['맞대결', '한 배역을 두 명이 연기하고 투표로 승자를 가려요.'] };
 
+export const TWISTS = { mission: ['비밀 미션', '저마다 몰래 연기 미션을 받아요. 정답은 결과에서 공개돼요.'], blind: ['눈 가리고 녹음', '화면 없이 대사 칸만 보고 녹음해요.'], fx: ['랜덤 목소리', '어떤 목소리로 바뀔지 상영회에서 처음 알게 돼요.'] };
+const MISSIONS = ['사투리로 말하기', '처음부터 끝까지 속삭이기', '모든 대사를 울면서', '뉴스 앵커처럼', '문장 끝마다 “냥” 붙이기', '아주 느끼하게', '화를 꾹 참는 사람처럼', '세 살 아이처럼', '사극 말투로', '노래하듯이', '로봇처럼 또박또박', '홈쇼핑 진행자처럼', '잠에서 막 깬 목소리로', '군대 조교처럼', '웃음을 참으면서', '모든 대사를 질문처럼 끝 올리기', '축구 중계하듯이', '무서운 이야기 들려주듯이', '세상에서 제일 신난 사람처럼', '중간에 “아니 근데” 꼭 넣기', '코 막힌 목소리로', '첫사랑에게 말하듯이'];
 export function tasksOf(S) {
   const c = S.clip; if (!c) return [];
   if (S.mode === 'story') return c.lines.map((l, i) => ({ key: 'L' + i, line: l, c: l.c, pid: S.cast[l.c]?.[0], from: Math.max(0, l.s - 1), to: Math.min(c.dur, l.e + 0.7) }));
@@ -16,7 +20,7 @@ export const pending = S => { const t = tasksOf(S).filter(t => !S.done[t.key]); 
 
 export class Room {
   constructor(name, ui) { this.name = name; this.ui = ui; this.takes = new Map(); this.clips = new Map(); this.round = -1; this.net = null; }
-  static fresh() { return { phase: 'lobby', round: 0, players: [], mode: 'together', subs: true, clip: null, cast: {}, vs: null, done: {}, voted: [], result: null, wins: {}, hs: {} }; }
+  static fresh() { return { phase: 'lobby', round: 0, players: [], mode: 'together', subs: true, twist: {}, missions: {}, fx: {}, clip: null, cast: {}, vs: null, done: {}, voted: [], result: null, wins: {}, hs: {} }; }
   async host() { this.isHost = true; const n = this.net = new Net(); this.#wire(); await n.hostRoom(); this.me = n.id; this.S = Room.fresh(); this.#add(this.me, this.name); this.push(); }
   solo() { this.isHost = true; this.me = 'solo'; this.S = Room.fresh(); this.#add('solo', this.name); this.push(); }
   async join(code) { const n = this.net = new Net(); this.#wire(); await n.joinRoom(code); this.me = n.id; n.on.error = e => this.ui.toast(e.message, true); this.act({ a: 'hello', name: this.name }); }
@@ -70,7 +74,7 @@ export class Room {
     else if (m.t === 'full') { this.ui.ended(m.why); }
     else this.#event(m);
   }
-  #event(m) { if (m.t === 'go') this.ui.go(m.cut, m.again); if (m.t === 'react') this.ui.react(m.pid, m.e); if (m.t === 'chat') this.ui.chat(m.pid, m.name, m.text); }
+  #event(m) { if (m.t === 'go') this.ui.go(m.cut, m.again); if (m.t === 'react') this.ui.react(m.pid, m.e); if (m.t === 'sfx') this.ui.sfx(m.pid, m.id); if (m.t === 'chat') this.ui.chat(m.pid, m.name, m.text); }
   // ── 방장 ──
   push() { if (this.dead) return; const j = JSON.stringify(this.S); this.net?.send(JSON.stringify({ t: 'state', S: JSON.parse(j) })); this.#apply(JSON.parse(j)); }
   #all(m) { this.net?.send(JSON.stringify(m)); this.#event(m); }
@@ -96,7 +100,15 @@ export class Room {
     if (S.mode === 'versus') { if (S.players.length < 2) return this.ui.toast('맞대결은 두 명부터 할 수 있어요.', true); const a = S.cast[S.vs] || []; if (!a[0] || !a[1]) return this.ui.toast('맞대결 배역에 두 명을 정해 주세요.', true); }
     const load = p => S.clip.chars.filter(c => S.cast[c.id]?.includes(p.id)).length;
     for (const c of S.clip.chars) if (!S.cast[c.id]?.[0]) (S.cast[c.id] = S.cast[c.id] || [])[0] = shuffle(S.players).sort((a, b) => load(a) - load(b))[0].id;
-    S.round++; S.phase = 'load'; S.done = {}; S.voted = []; S.result = null; S.hs = {}; S.players.forEach(p => { p.late = false; p.ok = false; }); this.votes = {}; this.push();
+    S.round++; S.phase = 'load'; S.done = {}; S.voted = []; S.result = null; S.hs = {}; S.players.forEach(p => { p.late = false; p.ok = false; }); this.votes = {};
+    const deck = shuffle(MISSIONS); S.missions = S.twist.mission ? Object.fromEntries(S.players.map((p, i) => [p.id, deck[i % deck.length]])) : {};
+    S.fx = S.twist.fx ? Object.fromEntries(tasksOf(S).map(t => [t.key, shuffle(FX.slice(1))[0][0]])) : {};
+    this.push();
+  }
+  // 같은 장면을 배역만 바꿔서 바로 한 번 더
+  encore() {
+    const S = this.S, ids = S.players.map(p => p.id), next = id => ids[(ids.indexOf(id) + 1) % ids.length]; S.phase = 'lobby'; S.players.forEach(p => { p.late = false; });
+    for (const c in S.cast) S.cast[c] = S.cast[c].map(p => p && next(p)); this.start();
   }
   toLobby() { this.S.phase = 'lobby'; this.S.done = {}; this.S.players.forEach(p => { p.late = false; }); this.push(); }
   skipWait() { for (const t of tasksOf(this.S)) this.S.done[t.key] ||= 2; this.#next(); }
@@ -115,11 +127,11 @@ export class Room {
     if (S.players.filter(p => !p.late).length < 2) return this.#tally(); S.phase = 'vote'; this.push();
   }
   #tally() {
-    const S = this.S, best = {}, ab = { A: 0, B: 0 }; for (const v of Object.values(this.votes || {})) { if (v.best) best[v.best] = (best[v.best] || 0) + 1; if (v.ab) ab[v.ab]++; }
-    const top = Math.max(0, ...Object.values(best)), win = top ? Object.keys(best).filter(k => best[k] === top) : [], duel = S.mode === 'versus' ? (ab.A === ab.B ? 'draw' : ab.A > ab.B ? 'A' : 'B') : null;
-    for (const w of win) S.wins[w] = (S.wins[w] || 0) + 1;
+    const S = this.S, best = {}, fun = {}, ab = { A: 0, B: 0 }; for (const v of Object.values(this.votes || {})) { if (v.best) best[v.best] = (best[v.best] || 0) + 1; if (v.fun) fun[v.fun] = (fun[v.fun] || 0) + 1; if (v.ab) ab[v.ab]++; }
+    const lead = o => { const top = Math.max(0, ...Object.values(o)); return top ? Object.keys(o).filter(k => o[k] === top) : []; }, win = lead(best), funny = lead(fun), duel = S.mode === 'versus' ? (ab.A === ab.B ? 'draw' : ab.A > ab.B ? 'A' : 'B') : null;
+    for (const w of [...win, ...funny]) S.wins[w] = (S.wins[w] || 0) + 1;
     if (duel && duel !== 'draw') { const p = S.cast[S.vs][duel === 'A' ? 0 : 1]; S.wins[p] = (S.wins[p] || 0) + 1; }
-    S.result = { best, win, ab, duel }; S.phase = 'result'; this.push();
+    S.result = { best, win, fun, funny, ab, duel }; S.phase = 'result'; this.push();
   }
   closeVote() { if (this.S.phase === 'vote') this.#tally(); }
   #take(pid, meta, buf) {
@@ -143,7 +155,8 @@ export class Room {
       case 'need': { const c = this.clip(); if (c?.video) this.net.sendBin({ k: 'clip', id: c.id + c.rev }, await (await packClip(c)).arrayBuffer(), pid); break; }
       case 'ready': if (S.phase === 'load') { p.ok = true; this.#next(); } break;
       case 'loaded': if (S.phase === 'premiere') { p.ok = true; this.#tryGo(); } break;
-      case 'vote': if (S.phase === 'vote' && !p.late && !this.votes[pid]) { this.votes[pid] = { best: S.players.some(q => q.id === m.best) && m.best !== pid ? m.best : null, ab: ['A', 'B'].includes(m.ab) ? m.ab : null }; S.voted.push(pid); if (this.#voted()) this.#tally(); else this.push(); } break;
+      case 'vote': { const ok = v => S.players.some(q => q.id === v) && v !== pid ? v : null; if (S.phase === 'vote' && !p.late && !this.votes[pid]) { this.votes[pid] = { best: ok(m.best), fun: ok(m.fun), ab: ['A', 'B'].includes(m.ab) ? m.ab : null }; S.voted.push(pid); if (this.#voted()) this.#tally(); else this.push(); } break; }
+      case 'sfx': { const now = Date.now(); this.sfxAt ||= {}; if (!SFX.some(x => x[0] === m.id) || now - (this.sfxAt[pid] || 0) < 350) break; this.sfxAt[pid] = now; this.#all({ t: 'sfx', pid, id: m.id }); break; }
       case 'react': if (typeof m.e === 'string' && m.e.length < 9) this.#all({ t: 'react', pid, e: m.e }); break;
       case 'chat': { const t = String(m.text || '').trim().slice(0, 200); if (t) this.#all({ t: 'chat', pid, name: p.name, text: t }); break; }
       case 'score': { const v = +m.v; if (!Number.isFinite(v)) break; const c = S.hs[m.g]; if (['react', 'seven', 'pop', 'nums'].includes(m.g) && (!c || (m.g === 'pop' ? v > c.v : v < c.v))) { S.hs[m.g] = { name: p.name, v }; this.push(); } break; }
