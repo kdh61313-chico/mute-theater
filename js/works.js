@@ -10,7 +10,7 @@ export async function keepWork(clip, takes, subs, cast, cut) {
     takes: takes.map(({ key, c, start, score, pcm }) => ({ key, c, start, score, pcm: pcm.slice() })) });
 }
 async function clipOf(w) {
-  if (w.clip.builtin) return { ...builtinById(w.clip.id), lines: w.clip.lines };
+  if (w.clip.builtin) return { ...builtinById(w.clip.id), lines: w.clip.lines, genre: w.clip.genre };
   return w.clip.stock ? { ...w.clip, ...await stockFiles(w.clip.id) } : w.clip;
 }
 export async function worksPage(app, home, pic) {

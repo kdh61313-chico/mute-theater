@@ -1,6 +1,7 @@
 // 짤 만들기: 장면 한 컷에 글자를 얹어 그림으로 저장한다
 import { h, toast, download } from './util.js';
 import { Stage, FONT, mouthOf } from './stage.js';
+import { dress } from './genre.js';
 import { W, H } from './scenes.js';
 export function memeMaker(clip, takes) {
   const cv = h('canvas.screen'), st = new Stage(cv), ready = st.load(clip).then(() => { st.mouth = mouthOf(takes); });
@@ -12,7 +13,7 @@ export function memeMaker(clip, takes) {
     while (size > 34 && ls.some(l => g.measureText(l).width > W - 90)) fit(size -= 4);
     g.lineWidth = size / 6; g.strokeStyle = '#000'; g.fillStyle = '#fff'; ls.forEach((l, i) => { const yy = dir > 0 ? y + size + i * size * 1.08 : y - (ls.length - 1 - i) * size * 1.08; g.strokeText(l, W / 2, yy); g.fillText(l, W / 2, yy); });
   };
-  const paint = () => { const g = cv.getContext('2d'); st.draw(t); if (!clip.builtin && st.v) { const k = Math.max(W / st.v.videoWidth, H / st.v.videoHeight), w = st.v.videoWidth * k, hh = st.v.videoHeight * k; g.drawImage(st.v, (W - w) / 2, (H - hh) / 2, w, hh); } text(g, top.value.trim(), 18, 1); text(g, bot.value.trim(), H - 36, -1); if (clip.film) { g.font = `500 18px ${FONT}`; g.textAlign = 'right'; g.lineWidth = 4; const s = `${clip.film} ${clip.credit || '© Blender Foundation, CC BY 3.0'}`; g.strokeStyle = '#000'; g.fillStyle = '#fff'; g.strokeText(s, W - 14, H - 10); g.fillText(s, W - 14, H - 10); } };
+  const paint = () => { const g = cv.getContext('2d'); st.draw(t); if (!clip.builtin && st.v) { const k = Math.max(W / st.v.videoWidth, H / st.v.videoHeight), w = st.v.videoWidth * k, hh = st.v.videoHeight * k; g.drawImage(st.v, (W - w) / 2, (H - hh) / 2, w, hh); if (clip.genre) dress(g, clip.genre, t, clip.title); } text(g, top.value.trim(), 18, 1); text(g, bot.value.trim(), H - 36, -1); if (clip.film) { g.font = `500 18px ${FONT}`; g.textAlign = 'right'; g.lineWidth = 4; const s = `${clip.film} ${clip.credit || '© Blender Foundation, CC BY 3.0'}`; g.strokeStyle = '#000'; g.fillStyle = '#fff'; g.strokeText(s, W - 14, H - 10); g.fillText(s, W - 14, H - 10); } };
   const go = async v => { want = v; if (busy) return; busy = true; await ready; while (want != null) { t = want; want = null; await st.seek(t); paint(); } busy = false; };
   const pick = l => { slide.value = (l.s + l.e) / 2; bot.value = l.t.slice(0, 40); go(+slide.value); };
   const slide = h('input.full', { type: 'range', min: 0, max: clip.dur - 0.1, step: 0.04, value: 0, ariaLabel: '장면 위치', oninput: () => go(+slide.value) });

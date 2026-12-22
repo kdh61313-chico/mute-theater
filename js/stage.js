@@ -1,6 +1,8 @@
 // 영상(또는 기본 장면) + 배경음 + 녹음을 오디오 시계 하나에 맞춰 재생한다
 import { ctx, master, vols, makeBgm, i16Buffer, RATE } from './audio.js';
 import { SCENES, drawScene, sceneMusic, W, H } from './scenes.js';
+import { genreBgm, dress } from './genre.js';
+import { NA } from './fun.js';
 export const FONT = '"IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
 const cache = new Map();
 const decode = b => b ? b.arrayBuffer().then(x => ctx.decodeAudioData(x)).catch(() => null) : null;
@@ -10,9 +12,9 @@ export async function clipAudio(clip) {
     if (cache.size > 5) cache.delete(cache.keys().next().value);
     const [orig, bed] = await Promise.all(clip.builtin ? [sceneMusic(clip), null] : [decode(clip.video), decode(clip.bed)]); cache.set(k, { orig, bed });
   }
-  return cache.get(k);
+  const a = cache.get(k); return clip.genre ? { ...a, gen: await genreBgm(clip.genre, clip.dur) } : a;
 }
-export const bgmOf = (clip, { orig, bed }) => clip.bgm === 'ai' && bed ? bed : makeBgm(orig, clip.lines, clip.bgm);
+export const bgmOf = (clip, { orig, bed, gen }) => gen || (clip.bgm === 'ai' && bed ? bed : makeBgm(orig, clip.lines.filter(l => l.c !== NA), clip.bgm));
 export function takeBuffer(t) { return t.buf || (t.buf = i16Buffer(t.pcm)); }
 export function mouthOf(takes) {
   return t => cid => {
@@ -34,6 +36,7 @@ export function paint(g, clip, t, src, mouth, subs) {
     const w = src?.videoWidth || src?.width, h = src?.videoHeight || src?.height;
     if (w) { const k = Math.min(W / w, H / h); g.drawImage(src, (W - w * k) / 2, (H - h * k) / 2, w * k, h * k); }
   }
+  if (clip.genre) dress(g, clip.genre, t, clip.title);
   if (subs) drawSub(g, clip, t);
   if (clip.sting && t >= clip.sting.t) {   // 밈 장면의 마무리 자막
     const k = Math.min(1, (t - clip.sting.t) / 0.18), z = 1.5 - 0.5 * k; g.fillStyle = `rgba(0,0,0,${0.5 * k})`; g.fillRect(0, 0, W, H);
