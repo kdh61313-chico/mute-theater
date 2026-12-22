@@ -32,8 +32,8 @@ export function titlesOf(ids, takes) {
   return out;
 }
 
-export const BADGES = [['첫 상영', '더빙을 한 번 끝내기', s => s.plays >= 1], ['단골 배우', '열 번 상영하기', s => s.plays >= 10], ['대배우', '서른 번 상영하기', s => s.plays >= 30], ['황금 목청', '최고의 목소리로 뽑히기', s => s.wins >= 1], ['웃음 폭탄', '제일 웃긴 사람으로 세 번 뽑히기', s => s.funny >= 3], ['메트로놈', '타이밍 90점 넘기기', s => s.top >= 90], ['장면 수집가', '서로 다른 장면 열 개 더빙하기', s => s.scenes.length >= 10], ['장르 파괴자', '장르 일곱 개 모두 해 보기', s => s.genres.length >= 7], ['세 가지 맛', '녹음 방식 세 가지 모두 해 보기', s => s.modes.length >= 3], ['명해설', '해설자를 맡아 보기', s => s.narr >= 1], ['대본 작가', '대사 바꿔치기 해 보기', s => s.script >= 1], ['엎친 데 덮친', '재미 규칙 세 개를 한꺼번에 켜기', s => s.twists >= 3], ['만석', '네 명 이상 모여서 하기', s => s.crowd >= 4], ['챔피언', '3판이나 5판 경기에서 우승하기', s => s.champ >= 1]];
-const blank = { plays: 0, wins: 0, funny: 0, top: 0, scenes: [], genres: [], modes: [], narr: 0, script: 0, twists: 0, crowd: 0, champ: 0 };
+export const BADGES = [['첫 상영', '더빙을 한 번 끝내기', s => s.plays >= 1], ['단골 배우', '열 번 상영하기', s => s.plays >= 10], ['대배우', '서른 번 상영하기', s => s.plays >= 30], ['황금 목청', '최고의 목소리로 뽑히기', s => s.wins >= 1], ['웃음 폭탄', '제일 웃긴 사람으로 세 번 뽑히기', s => s.funny >= 3], ['메트로놈', '타이밍 90점 넘기기', s => s.top >= 90], ['장면 수집가', '서로 다른 장면 열 개 더빙하기', s => s.scenes.length >= 10], ['장르 파괴자', '장르 일곱 개 모두 해 보기', s => s.genres.length >= 7], ['세 가지 맛', '녹음 방식 세 가지 모두 해 보기', s => s.modes.length >= 3], ['명해설', '해설자를 맡아 보기', s => s.narr >= 1], ['대본 작가', '대사 바꿔치기 해 보기', s => s.script >= 1], ['엎친 데 덮친', '재미 규칙 세 개를 한꺼번에 켜기', s => s.twists >= 3], ['만석', '네 명 이상 모여서 하기', s => s.crowd >= 4], ['명탐정', '복면 배우에서 배역을 모두 맞히기', s => s.sleuth >= 1], ['챔피언', '3판이나 5판 경기에서 우승하기', s => s.champ >= 1]];
+const blank = { plays: 0, wins: 0, funny: 0, top: 0, scenes: [], genres: [], modes: [], narr: 0, script: 0, twists: 0, crowd: 0, champ: 0, sleuth: 0 };
 export const stats = () => { try { const s = { ...blank, ...JSON.parse(localStorage.stats || '{}') }; for (const k in blank) if (Array.isArray(blank[k]) !== Array.isArray(s[k])) s[k] = blank[k]; return s; } catch { return { ...blank }; } };
 export function record(key, fn) {   // 같은 판을 두 번 세지 않는다. 새로 딴 업적을 돌려준다
   try {
