@@ -72,7 +72,8 @@ export function editor(root, clip, exit) {
         h('p.hint', {}, '재생하면서 배역을 고르고, 말하는 동안 버튼을 누르고 있으면 대사 칸이 생겨요. 칸은 끌어서 옮기고, 양 끝을 끌어 길이를 바꿔요.')),
       h('div', {}, h('label.field', {}, '제목', title), h('label.field', {}, '원래 목소리 지우기', bgmSel), bgmHint, h('h2', {}, '배역'), charBox, h('h2', {}, '대사'), lineBox))));
     const hint = () => { bgmHint.textContent = BGM[c.bgm][1]; }; hint();
-    stage = new Stage(cv); try { await stage.load(c); } catch (e) { toast(e.message, true); return quit(); }
+    // 영상이 준비되기 전에는 버튼을 누를 수 없게 한다
+    root.inert = true; stage = new Stage(cv); try { await stage.load(c); } catch (e) { root.inert = false; toast(e.message, true); return quit(); }
     c.dur = Math.min(c.dur, stage.v.duration || c.dur);
     const col = id => c.chars.find(x => x.id === id)?.color || '#fff';
     const peaks = (() => { const o = stage.orig; if (!o) return []; const d = o.getChannelData(0), n = 900, s = d.length / n; return Array.from({ length: n }, (_, i) => { let m = 0; for (let j = Math.floor(i * s); j < (i + 1) * s; j += 8) m = Math.max(m, Math.abs(d[j] || 0)); return m; }); })();
@@ -126,6 +127,6 @@ export function editor(root, clip, exit) {
       await stage.seek(c.lines[0] ? c.lines[0].s + 0.1 : 0); c.thumb = snap(240, 135, 1); c.rev++;
       try { await saveClip(c); dirty = false; toast('내 클립에 저장했어요.'); return true; } catch (e) { toast('저장하지 못했어요. 브라우저 저장 공간을 확인해 주세요.', true); return false; }
     }
-    chars(); lines(); tick();
+    chars(); lines(); tick(); root.inert = false;
   }
 }
