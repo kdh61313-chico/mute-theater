@@ -1,7 +1,7 @@
 // 방 상태와 진행. 방장 브라우저가 판정하고 전체 상태를 모두에게 보낸다.
 import { Net } from './net.js';
 import { COLORS, shuffle, sleep } from './util.js';
-import { cleanMeta, metaOf, unpackClip, packClip } from './store.js';
+import { cleanMeta, metaOf, unpackClip, packClip, stockFiles } from './store.js';
 import { builtinById } from './stage.js';
 export const MAX = 8;
 export const MODES = { together: ['동시 녹음', '각자 따로 녹음하고, 상영회에서 처음 합쳐 들어요.'], story: ['이어 녹음', '대사 순서대로 한 명씩. 바로 앞 대사 소리만 듣고 이어가요.'], versus: ['맞대결', '한 배역을 두 명이 연기하고 투표로 승자를 가려요.'] };
@@ -42,9 +42,12 @@ export class Room {
   }
   #ensureClip() {
     if (this.sent === 'load' + this.round) return; this.sent = 'load' + this.round;
+    const m = this.S.clip, round = this.round;
+    if (m.stock && !this.clip()) return stockFiles(m.id).then(f => { this.#store(m, f); if (round === this.round) this.act({ a: 'ready' }); }, e => { this.sent = null; this.ui.toast(e.message + ' 새로고침한 뒤 다시 들어와 주세요.', true); });
     setTimeout(() => this.act(this.clip() ? { a: 'ready' } : { a: 'need' }));
   }
-  clip() { const m = this.S.clip; if (!m) return null; if (m.builtin) return builtinById(m.id); const v = this.clips.get(m.id + m.rev); return v ? { ...m, video: v } : null; }
+  #store(m, f) { if (this.clips.size > 5) this.clips.delete(this.clips.keys().next().value); this.clips.set(m.id + m.rev, f); }
+  clip() { const m = this.S.clip; if (!m) return null; if (m.builtin) return builtinById(m.id); const v = this.clips.get(m.id + m.rev); return v ? { ...m, ...v } : null; }
   #checkLoaded() {
     if (this.sent === 'pre' + this.round) return;
     if (this.clip() && tasksOf(this.S).every(t => this.S.done[t.key] !== 1 || this.takes.has(t.key))) { this.sent = 'pre' + this.round; setTimeout(() => this.act({ a: 'loaded' })); }
@@ -58,7 +61,7 @@ export class Room {
     if (meta.k === 'take') {
       if (this.isHost) { if (meta.round === this.S.round) this.#take(from, meta, buf); }
       else if (from === this.net.hostId && meta.round === this.round) { this.#keep(meta, meta.pid, buf); if (this.S.phase === 'premiere') this.#checkLoaded(); this.ui.take?.(meta.key); }
-    } else if (meta.k === 'clip' && from === this.net.hostId) { this.clips.set(meta.id, new Blob([buf], { type: 'video/mp4' })); this.act({ a: 'ready' }); this.ui.progress?.(1); }
+    } else if (meta.k === 'clip' && from === this.net.hostId) { const c = await unpackClip(new Blob([buf])); this.#store(c, { video: c.video, bed: c.bed }); this.act({ a: 'ready' }); this.ui.progress?.(1); }
     else if (meta.k === 'propose' && this.isHost) { const c = await unpackClip(new Blob([buf])); this.ui.proposed(c, this.name_(from)); }
   }
   #keep(meta, pid, buf) { this.takes.set(meta.key, { key: meta.key, c: meta.c, pid, start: +meta.start || 0, score: Math.max(0, Math.min(100, Math.round(+meta.score) || 0)), pcm: new Int16Array(buf) }); }
@@ -77,7 +80,7 @@ export class Room {
     S.players.push({ id, name: n, color: COLORS.find(c => !used.includes(c)) || COLORS[0], mic: true, late: S.phase !== 'lobby' });
   }
   setClip(c) {
-    const S = this.S; if (c.builtin) S.clip = metaOf(c), S.clip.shots = undefined; else { S.clip = metaOf(c); this.clips.set(c.id + c.rev, c.video); }
+    const S = this.S; if (c.builtin) S.clip = metaOf(c), S.clip.shots = undefined; else { S.clip = metaOf(c); if (!c.stock) this.#store(c, { video: c.video, bed: c.bed }); }
     S.cast = {}; S.vs = c.chars[0]?.id; if (S.mode === 'story' && !c.lines.length) S.mode = 'together'; this.push();
   }
   set(o) { Object.assign(this.S, o); this.push(); }
@@ -137,7 +140,7 @@ export class Room {
     switch (m.a) {
       case 'mic': p.mic = !!m.on; this.push(); break;
       case 'claim': { if (S.phase !== 'lobby' || !S.clip?.chars.some(c => c.id === m.c)) break; const a = S.cast[m.c] || [], i = a.indexOf(pid); if (i >= 0) this.castTo(m.c, i, null); else { const n = S.mode === 'versus' && S.vs === m.c ? 2 : 1; for (let k = 0; k < n; k++) if (!a[k]) { this.castTo(m.c, k, pid); break; } } break; }
-      case 'need': { const c = this.clip(); if (c?.video) this.net.sendBin({ k: 'clip', id: c.id + c.rev }, await c.video.arrayBuffer(), pid); break; }
+      case 'need': { const c = this.clip(); if (c?.video) this.net.sendBin({ k: 'clip', id: c.id + c.rev }, await (await packClip(c)).arrayBuffer(), pid); break; }
       case 'ready': if (S.phase === 'load') { p.ok = true; this.#next(); } break;
       case 'loaded': if (S.phase === 'premiere') { p.ok = true; this.#tryGo(); } break;
       case 'vote': if (S.phase === 'vote' && !p.late && !this.votes[pid]) { this.votes[pid] = { best: S.players.some(q => q.id === m.best) && m.best !== pid ? m.best : null, ab: ['A', 'B'].includes(m.ab) ? m.ab : null }; S.voted.push(pid); if (this.#voted()) this.#tally(); else this.push(); } break;

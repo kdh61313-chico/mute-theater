@@ -1,13 +1,13 @@
-import { h, $, toast, sleep, download } from './util.js';
+import { h, $, toast, sleep, download, shuffle } from './util.js';
 import * as A from './audio.js';
-import { Stage, drawStrip, mouthOf, origAudio } from './stage.js';
+import { Stage, drawStrip, mouthOf, clipAudio, bgmOf } from './stage.js';
 import { SCENES, drawScene, W, H } from './scenes.js';
-import { listClips, deleteClip, saveClip, packClip, unpackClip } from './store.js';
+import { listClips, deleteClip, saveClip, packClip, unpackClip, stockList } from './store.js';
 import { Room, MODES, tasksOf, pending } from './room.js';
 import { arcade } from './games.js';
 
 const app = $('#app'), EMOJI = ['😂', '👏', '🔥', '😱', '😭', '💀'];
-let room = null, view = null, side = null, mine = [];
+let room = null, view = null, side = null, mine = [], films = [];
 const headset = () => localStorage.headset !== '0';
 const thumbs = {};
 function thumb(c) {
@@ -30,9 +30,8 @@ async function mic(quiet) {
 let homeStop = null;
 function home() {
   room = view = side = null; homeStop?.();
-  const cv = h('canvas.screen', { width: W, height: H, ariaHidden: 'true' }), g = cv.getContext('2d'), sc = SCENES[1]; let on = true, raf;
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches, t0 = performance.now();
-  const loop = () => { if (!on) return; const t = still ? 9 : ((performance.now() - t0) / 1000) % sc.dur; drawScene(g, sc, t, id => sc.lines.some(l => l.c === id && t > l.s && t < l.e) ? 0.4 + 0.4 * Math.sin(t * 19) : 0); const l = A.hasMic() ? Math.min(1, A.micLevel() * 7) : 0; bar.style.transform = `scaleX(${l})`; raf = requestAnimationFrame(loop); };
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches, cv = h('video.screen', { src: 'clips/m-robothand.mp4#t=4', poster: 'clips/m-robothand.jpg', muted: true, loop: true, autoplay: !still, playsInline: true, ariaHidden: 'true' }); cv.muted = true; let on = true, raf;
+  const loop = () => { if (!on) return; const l = A.hasMic() ? Math.min(1, A.micLevel() * 7) : 0; bar.style.transform = `scaleX(${l})`; raf = requestAnimationFrame(loop); };
   const name = h('input', { value: localStorage.name || '', maxLength: 12, placeholder: '친구들에게 보일 이름', oninput: () => { localStorage.name = name.value.trim(); } });
   const code = h('input', { value: location.hash.slice(1, 7).toUpperCase(), maxLength: 5, placeholder: '방 코드', ariaLabel: '방 코드', autocomplete: 'off', onkeydown: e => { if (e.key === 'Enter') joinB.click(); } });
   const bar = h('i'), devs = h('select', { hidden: true, ariaLabel: '마이크 선택', onchange: async () => { localStorage.mic = devs.value; try { await A.openMic({ deviceId: devs.value, headset: headset() }); } catch (e) { toast(e.message, true); } } });
@@ -40,13 +39,13 @@ function home() {
   const enter = async (b, fn) => {
     if (!name.value.trim()) { toast('이름을 먼저 적어 주세요.', true); name.focus(); return; }
     const bs = [...app.querySelectorAll('button')], was = b.textContent; bs.forEach(x => { x.disabled = true; }); b.textContent = '연결하는 중...';
-    try { await A.initAudio(); await mic(); mine = await listClips().catch(() => []); room = new Room(name.value.trim(), ui); await fn(room); homeStop?.(); history.replaceState(null, '', room.net ? '#' + room.net.code : location.pathname + location.search); if (!side) shell(); if (room.S) ui.state(room.S); }
+    try { await A.initAudio(); await mic(); [mine, films] = await Promise.all([listClips().catch(() => []), stockList()]); room = new Room(name.value.trim(), ui); await fn(room); homeStop?.(); history.replaceState(null, '', room.net ? '#' + room.net.code : location.pathname + location.search); if (!side) shell(); if (room.S) ui.state(room.S); }
     catch (e) { console.error(e); room?.leave(); room = null; toast(e.message, true); bs.forEach(x => { x.disabled = false; }); b.textContent = was; }
   };
   const makeB = h('button.full' + (code.value ? '' : '.primary'), { type: 'button', onclick: () => enter(makeB, r => r.host()) }, '새 방 만들기');
   const joinB = h('button' + (code.value ? '.primary' : ''), { type: 'button', onclick: () => code.value.trim().length < 5 ? toast('다섯 글자 방 코드를 적어 주세요.', true) : enter(joinB, r => r.join(code.value)) }, '들어가기');
   const soloB = h('button.ghost', { type: 'button', onclick: () => enter(soloB, async r => r.solo()) }, '혼자 하기');
-  app.replaceChildren(h('div.home', {}, h('section', {}, h('h1.logo', {}, '무음극장'), cv, h('p.lede', {}, '소리가 사라진 장면에 각자 몰래 목소리를 넣고, 상영회에서 처음으로 합쳐 듣는 더빙 게임이에요.')),
+  app.replaceChildren(h('div.home', {}, h('section', {}, h('h1.logo', {}, '무음극장'), cv, h('p.lede', {}, '소리가 사라진 장면에 각자 몰래 목소리를 넣고, 상영회에서 처음으로 합쳐 듣는 더빙 게임이에요. 갖고 있는 애니나 드라마 영상도 AI가 목소리를 지워서 바로 더빙할 수 있어요.'), h('p.hint', { style: 'margin-top:10px' }, '장면: Tears of Steel, Sintel © Blender Foundation, ', h('a', { href: 'clips/credits.html', target: '_blank' }, 'CC BY 3.0'))),
     h('section.panel', {}, h('label.field', {}, '이름', name), h('div.row', {}, test, h('div.meter', {}, bar)), devs,
       h('label.check', {}, h('input', { type: 'checkbox', checked: headset(), onchange: async e => { localStorage.headset = e.target.checked ? '1' : '0'; if (A.hasMic()) await A.openMic({ deviceId: localStorage.mic || undefined, headset: headset() }).catch(x => toast(x.message, true)); } }), '이어폰이나 헤드셋을 쓰고 있어요'), h('p.hint', {}, '스피커로 들으면 배경음이 녹음에 섞여요.'),
       h('h2', {}, '방'), makeB, h('div.join.row', {}, code, joinB),
@@ -72,7 +71,7 @@ function shell() {
   const micB = h('button', { type: 'button', onclick: async () => { const me = P(room.me); if (!A.hasMic() && !await mic()) return; room.act({ a: 'mic', on: !me.mic }); } });
   side = { main, people, chat, micB };
   app.replaceChildren(h('div.room', {}, main, h('aside.side', {}, solo ? h('b', {}, '혼자 하기') : h('div.code', {}, h('div', {}, h('small.hint', {}, '방 코드'), h('br'), h('b', {}, room.net.code)), h('button', { type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(link()); toast('초대 링크를 복사했어요.'); } catch { prompt('이 주소를 친구에게 보내세요.', link()); } } }, '초대 링크')),
-    people, !solo && micB, chat, !solo && inp, h('button.ghost', { type: 'button', onclick: () => { if (confirm(room.isHost && !solo ? '방장이 나가면 방이 닫혀요. 나갈까요?' : '나갈까요?')) quit(); } }, '나가기'))));
+    people, !solo && micB, h('details', {}, h('summary', {}, '소리 크기'), [['all', '전체 소리', 1], ['bgm', '배경음', 1.5]].map(([k, n, m]) => h('label', {}, n, h('input.full', { type: 'range', min: 0, max: m, step: 0.05, value: A.vols[k], oninput: e => A.setVol(k, +e.target.value) }))), !solo && h('label', {}, '친구 목소리', h('input.full', { type: 'range', min: 0, max: 1, step: 0.05, value: 1, oninput: e => room.net.volume(+e.target.value) }))), chat, !solo && inp, h('button.ghost', { type: 'button', onclick: () => { if (confirm(room.isHost && !solo ? '방장이 나가면 방이 닫혀요. 나갈까요?' : '나갈까요?')) quit(); } }, '나가기'))));
   scrollTo(0, 0);
 }
 function quit() { view?.stop?.(); A.setChat(false); room?.leave(); history.replaceState(null, '', location.pathname + location.search); home(); }
@@ -105,16 +104,16 @@ const ui = {
 };
 
 // ───────── 로비 ─────────
-let tab = 'base';
+let tab = 'film', query = '';
 function lobbyScreen() {
   const root = h('div'); side.main.append(root); let last = '';
   const update = (S, force) => {
     const j = JSON.stringify([S, tab]); if (j === last && !force) return; last = j;
     const host = room.isHost, c = S.clip, kids = [];
-    const list = tab === 'base' ? SCENES : mine;
-    const tabs = h('div.tabs', {}, [['base', '기본 장면'], ['mine', '내 클립']].map(([k, n]) => h('button.tab', { type: 'button', 'aria-pressed': String(tab === k), onclick: () => { tab = k; update(room.S); } }, n)));
-    const cards = l => l.length ? h('div.grid', {}, l.map(x => h('button.clip', { type: 'button', 'aria-pressed': String(c?.id === x.id), onclick: async e => { if (host) room.setClip(x); else { const b = e.currentTarget; b.disabled = true; await room.proposeClip(x); toast('방장에게 보냈어요.'); b.disabled = false; } } }, pic(x), h('span', {}, x.title), h('small', {}, `${x.chars.length}명, ${Math.round(x.dur)}초`)))) : h('p.hint', {}, '아직 내 클립이 없어요. 첫 화면의 ‘내 클립 만들기’에서 만들 수 있어요.');
-    if (host) kids.push(h('h1', {}, '어떤 장면을 더빙할까요?'), h('div', { style: 'height:14px' }), tabs, cards(list));
+    const all = { film: films, mine, toon: SCENES }[tab], list = tab === 'mine' && query ? all.filter(x => x.title.toLowerCase().includes(query.toLowerCase())) : all;
+    const tabs = h('div.tabs', {}, [['film', '영화'], ['mine', `내 클립 ${mine.length || ''}`], ['toon', '짧은 만화']].map(([k, n]) => h('button.tab', { type: 'button', 'aria-pressed': String(tab === k), onclick: () => { tab = k; query = ''; update(room.S); } }, n)), h('button.ghost', { type: 'button', style: 'margin-left:auto', onclick: () => { const l = list.filter(x => x.id !== c?.id); if (l.length) room.setClip(shuffle(l)[0]); } }, '아무거나 골라 줘'));
+    const cards = l => l.length ? h('div.grid', {}, l.map(x => h('button.clip', { type: 'button', 'aria-pressed': String(c?.id === x.id), onclick: async e => { if (host) room.setClip(x); else { const b = e.currentTarget; b.disabled = true; await room.proposeClip(x); toast('방장에게 보냈어요.'); b.disabled = false; } } }, pic(x), h('span', {}, x.title), h('small', {}, `${x.chars.length}명, ${Math.round(x.dur)}초`)))) : h('p.hint', {}, query ? '그런 제목의 클립이 없어요.' : '아직 내 클립이 없어요. 첫 화면의 ‘내 클립 만들기’에서 좋아하는 애니나 드라마 장면을 넣어 보세요. 친구가 만든 클립을 받아도 여기에 모여요.');
+    if (host) kids.push(h('h1', {}, '어떤 장면을 더빙할까요?'), h('div', { style: 'height:14px' }), tabs, tab === 'mine' && mine.length > 6 && h('input', { value: query, placeholder: '제목으로 찾기', ariaLabel: '클립 찾기', style: 'margin-bottom:12px', onchange: e => { query = e.target.value.trim(); update(room.S, true); } }), cards(list), tab === 'film' && h('p.hint', { style: 'margin-top:8px' }, 'Tears of Steel, Sintel © Blender Foundation, CC BY 3.0'));
     else { kids.push(h('h1', {}, c ? c.title : '방장이 장면을 고르고 있어요')); if (c) kids.push(h('div', { style: 'height:14px' }), h('div.picked', {}, pic(c), h('p', {}, `${c.chars.length}명이 나오는 ${Math.round(c.dur)}초짜리 장면이에요. 방식은 ‘${MODES[S.mode][0]}’. ${MODES[S.mode][1]}`))); }
     if (c) {
       if (host) kids.push(h('h2', {}, '방식'), h('div.modes', {}, Object.entries(MODES).map(([k, [n, d]]) => h('button', { type: 'button', 'aria-pressed': String(S.mode === k), disabled: (k === 'story' && !c.lines.length) || (k === 'versus' && S.players.length < 2), onclick: () => room.set({ mode: k, cast: k === 'versus' ? S.cast : Object.fromEntries(Object.entries(S.cast).map(([a, b]) => [a, [b[0] || b[1]]])) }) }, h('b', {}, n), h('small', {}, d)))));
@@ -129,7 +128,7 @@ function lobbyScreen() {
       if (host) kids.push(h('div.startbar', {}, h('button.primary', { type: 'button', onclick: () => room.start() }, '녹음 시작'), h('label.check', {}, h('input', { type: 'checkbox', checked: S.subs, onchange: e => room.set({ subs: e.target.checked }) }), '대사 보여 주기'), h('span.hint', {}, S.subs ? '' : '애드리브 모드. 말할 타이밍만 보여요.')));
     }
     if (!host && mine.length) kids.push(h('h2', {}, '방장에게 내 클립 보내기'), cards(mine));
-    root.replaceChildren(...kids);
+    root.replaceChildren(...kids.filter(Boolean));
   };
   update(room.S); return { update };
 }
@@ -144,38 +143,58 @@ function recScreen(S, task) {
   let raw = null, env = null, take = null, fx = 'none', off = 0, vol = 1, rec = null, dead = false, job = 0, sent = false;
   side.main.append(h('div.as', {}, face(ch), h('div', {}, h('h1', {}, ch.name + ' 역'), h('p.hint', {}, story ? `${+task.key.slice(1) + 1}번째 대사예요. ${clip.lines.length}개 중.` : `색이 진한 칸이 재생선에 닿을 때 말하세요. 대사 ${lines.length}개.`))), box, strip, ctl, tune);
   const st = new Stage(cv); st.subs = S.subs && !story;
-  const strp = () => drawStrip(strip, clip, st.t, { mine: ch.id, env, envStart: task.from, text: S.subs, only });
+  const strp = () => drawStrip(strip, clip, st.t, { mine: ch.id, env, envStart: envFrom, text: S.subs, only });
   const btn = (t, f, c = '') => h('button' + c, { type: 'button', onclick: f }, t);
   const reset = () => { st.stop(); if (rec) { rec.stop(); rec = null; } $('.live', box)?.remove(); $('.count', box)?.remove(); };
   const idle = () => {
-    ctl.replaceChildren(btn(take ? '다시 녹음' : '녹음 시작', record, take ? '' : '.rec'), ...(take ? [btn('들어보기', () => play([...own, take]), ''), btn('제출하기', send, '.primary')] : [btn('장면 먼저 보기', () => play(own))]), ...(prev && room.takes.has(prev.key) ? [btn('앞 대사 듣기', async () => { st.stop(); const s = A.ctx.createBufferSource(); s.buffer = A.i16Buffer(room.takes.get(prev.key).pcm); s.connect(A.ctx.destination); s.start(); })] : []));
+    ctl.replaceChildren(btn(take ? '다시 녹음' : '녹음 시작', record, take ? '' : '.rec'), ...(take ? [btn('들어보기', () => play([...own, take]), ''), btn('제출하기', send, '.primary')] : [btn('장면 먼저 보기', () => play(own))]), ...(prev && room.takes.has(prev.key) ? [btn('앞 대사 듣기', async () => { st.stop(); const s = A.ctx.createBufferSource(); s.buffer = A.i16Buffer(room.takes.get(prev.key).pcm); s.connect(A.master); s.start(); })] : []));
+    if (!clip.builtin) ctl.append(btn('원본 목소리 듣기', () => play([], 'orig'), '.ghost'));
+    ctl.append(h('span.hint.keys', {}, take ? 'R 다시 녹음, P 듣기, Enter 제출' : 'R 녹음, P 장면 보기'));
+    paintLines();
     tune.hidden = !take;
   };
-  const play = takes => { reset(); st.mouth = takes.length ? mouthOf(takes) : st.mouth; st.play({ from: task.from, to: task.to, takes, onTick: strp, onEnd: idle }); ctl.replaceChildren(btn('멈춤', () => { reset(); idle(); })); };
-  async function record() {
-    if (!await mic()) return; reset(); await A.initAudio(); tune.hidden = true; const my = ++job; env = null;
-    ctl.replaceChildren(btn('취소', () => { job++; reset(); idle(); })); await st.seek(task.from); strp();
-    const cnt = h('div.count'); box.append(cnt); for (const n of [3, 2, 1]) { cnt.textContent = n; A.beep(n === 1 ? 880 : 620); await sleep(700); if (my !== job || dead) return cnt.remove(); } cnt.remove();
+  const play = (takes, audio = 'bgm') => { reset(); st.mouth = takes.length ? mouthOf(takes) : st.mouth; st.play({ from: task.from, to: task.to, takes, audio, onTick: strp, onEnd: idle }); ctl.replaceChildren(btn('멈춤', () => { reset(); idle(); })); };
+  async function record(line) {
+    const one = line?.s != null ? line : null, from = one ? Math.max(task.from, one.s - 1.2) : task.from, to = one ? Math.min(task.to, one.e + 0.6) : task.to; part = one;
+    if (sent || !await mic()) return; reset(); await A.initAudio(); tune.hidden = true; const my = ++job; env = null;
+    ctl.replaceChildren(btn('취소', () => { job++; reset(); idle(); })); await st.seek(from); envFrom = from; strp();
+    const cnt = h('div.count'); box.append(cnt); for (const n of [3, 2, 1]) { cnt.textContent = n; A.beep(n === 1 ? 880 : 620); await sleep(one ? 450 : 700); if (my !== job || dead) return cnt.remove(); } cnt.remove();
     st.mouth = t => id => id === ch.id ? Math.min(1, A.micLevel() * 6) : mouthOf(own)(t)(id);
-    await st.play({ from: task.from, to: task.to, takes: own, bgmGain: 0.55, onStart: t0 => { rec = new A.Recorder(t0, task.to - task.from); env = rec.env; }, onTick: strp, onEnd: () => finish(my) });
+    await st.play({ from, to, takes: own, bgmGain: 0.55, onStart: t0 => { rec = new A.Recorder(t0, to - from); env = rec.env; }, onTick: strp, onEnd: () => finish(my) });
     if (my !== job || dead) return reset(); box.append(h('div.live', {}, '녹음 중'));
     ctl.replaceChildren(btn('여기까지만 녹음', () => finish(my), '.rec'), btn('취소', () => { job++; reset(); env = null; idle(); }));
   }
   async function finish(my) {
     if (my !== job || !rec) return; job++; await sleep(120); const r = rec; reset(); if (!r || dead) return;
-    raw = await A.toRate(r.buf, r.sr); let pk = 0; for (const v of raw) pk = Math.max(pk, Math.abs(v)); if (pk < 0.008) toast('소리가 거의 안 들어왔어요. 마이크를 확인해 주세요.', true); await bake(); if (!dead) { st.mouth = mouthOf([take]); idle(); }
+    const got = await A.toRate(r.buf, r.sr); if (part && raw) splice(got, part); else raw = got; let pk = 0; for (const v of got) pk = Math.max(pk, Math.abs(v)); if (pk < 0.008) toast('소리가 거의 안 들어왔어요. 마이크를 확인해 주세요.', true); await bake(); if (!dead) { st.mouth = mouthOf([take]); idle(); }
   }
+  // 한 줄만 다시 녹음하면 그 대사 구간만 갈아 끼운다
+  let part = null, envFrom = task.from;
+  function splice(got, l) {
+    const i = lines.indexOf(l), a = Math.max(l.s - 0.6, i > 0 ? (lines[i - 1].e + l.s) / 2 : 0, envFrom), b = Math.min(l.e + 0.5, i < lines.length - 1 ? (l.e + lines[i + 1].s) / 2 : clip.dur), F = 0.015 * A.RATE; raw = raw.slice();
+    const i0 = Math.round((a - task.from) * A.RATE), n = Math.round((b - a) * A.RATE), o = Math.round((a - envFrom) * A.RATE);
+    for (let k = 0; k < n && i0 + k < raw.length; k++) { const w = Math.min(1, k / F, (n - k) / F); raw[i0 + k] = raw[i0 + k] * (1 - w) + (got[o + k] || 0) * w; }
+  }
+  const retakes = h('div.retakes');
+  const paintLines = () => { retakes.replaceChildren(...(take && !story && lines.length > 1 ? [h('b', {}, '한 줄만 다시 녹음'), ...lines.map((l, i) => h('button', { type: 'button', onclick: () => record(l) }, `${i + 1}. ${S.subs && l.t ? l.t : '대사'}`))] : [])); };
   let baking = 0;
   async function bake() { const my = ++baking, x = A.normalize(await A.applyFx(A.shift(raw, off), fx)); if (my !== baking) return; if (vol !== 1) for (let i = 0; i < x.length; i++) x[i] *= vol; take = { key: task.key, c: ch.id, pid: room.me, start: task.from, score: A.syncScore(A.shift(raw, off), task.from, lines), pcm: A.toI16(x) }; }
   const rebake = async () => { reset(); await bake(); idle(); };
   const offv = h('b', {}, '0초');
-  tune.append(h('div.fx', {}, A.FX.map(([k, n]) => h('button', { type: 'button', 'aria-pressed': String(k === fx), onclick: async e => { fx = k; for (const b of e.currentTarget.parentNode.children) b.setAttribute('aria-pressed', b === e.currentTarget); await rebake(); play([...own, take]); } }, n))),
+  tune.append(retakes, h('div.fx', {}, A.FX.map(([k, n]) => h('button', { type: 'button', 'aria-pressed': String(k === fx), onclick: async e => { fx = k; for (const b of e.currentTarget.parentNode.children) b.setAttribute('aria-pressed', b === e.currentTarget); await rebake(); play([...own, take]); } }, n))),
     h('label', {}, '타이밍 맞추기 ', offv, h('input.full', { type: 'range', min: -0.4, max: 0.4, step: 0.02, value: 0, oninput: e => { off = +e.target.value; offv.textContent = off === 0 ? '0초' : `${Math.abs(off).toFixed(2)}초 ${off < 0 ? '당김' : '늦춤'}`; }, onchange: rebake })),
     h('label', {}, '목소리 크기', h('input.full', { type: 'range', min: 0.3, max: 1.15, step: 0.05, value: 1, oninput: e => { vol = +e.target.value; }, onchange: rebake })));
   const send = () => { if (sent || !take) return; sent = true; reset(); ctl.replaceChildren(h('p.hint', {}, '보내는 중...')); room.submit(take); };
-  st.load(clip).then(() => { if (!dead) { st.seek(task.from).then(strp); idle(); } }).catch(e => toast(e.message, true));
+  st.load(clip).then(() => { if (!dead) { st.seek(task.from).then(strp); tune.dataset.ready = '1'; idle(); } }).catch(e => toast(e.message, true));
   const ro = new ResizeObserver(strp); st.clip = clip; ro.observe(strip);
-  return { stop() { dead = true; job++; reset(); st.destroy(); ro.disconnect(); } };
+  const key = e => {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && e.target.type !== 'range' || sent || tune.dataset.ready !== '1') return;
+    if (e.code === 'KeyR') { if (rec) finish(job); else if (!ctl.textContent.includes('취소')) record(); }
+    if (e.code === 'KeyP') { if (rec || ctl.textContent.includes('취소')) return; if (st.playing) { reset(); idle(); } else play(take ? [...own, take] : own); }
+    if (e.code === 'Enter' && e.target.tagName !== 'BUTTON' && take && !rec && !ctl.textContent.includes('취소')) send();
+  };
+  addEventListener('keydown', key);
+  return { stop() { dead = true; removeEventListener('keydown', key); job++; reset(); st.destroy(); ro.disconnect(); } };
 }
 
 // ───────── 대기실 ─────────
@@ -226,8 +245,8 @@ function resultScreen(S) {
   const rows = S.players.filter(p => T.some(t => t.pid === p.id)).map(p => ({ p, s: score(p), v: r.best[p.id] || 0 })).sort((a, b) => b.v - a.v || (b.s ?? -1) - (a.s ?? -1));
   const head = r.win.length ? '오늘의 목소리: ' + r.win.map(i => room.name_(i)).join(', ') : S.players.filter(p => !p.late).length < 2 ? '상영을 마쳤어요' : '이번엔 표가 없었어요';
   const replay = c => { seen.hidden = false; seen.scrollIntoView({ block: 'nearest' }); th.show(c); };
-  const save = cut => { const b = h('button', { type: 'button', onclick: async () => { b.disabled = true; try { const { exportMovie } = await import('./media.js'), clip = room.clip(), { makeBgm } = A; const blob = await exportMovie(clip, makeBgm(await origAudio(clip), clip.lines, clip.bgm), castOf(S, cut).takes, S.subs, p => { b.textContent = `영상 만드는 중 ${Math.round(p * 100)}%`; }); download(blob, `${clip.title}${cut ? ' ' + cut + '컷' : ''}.mp4`); toast('영상을 저장했어요.'); } catch (e) { console.error(e); toast(e.message, true); } b.disabled = false; b.textContent = label; } }), label = (cut ? cut + '컷 ' : '') + '영상 저장'; b.textContent = label; return b; };
-  const own = room.clip(), keep = own && !own.builtin && !mine.some(m => m.id === own.id) && h('button.ghost', { type: 'button', onclick: async e => { const b = e.currentTarget; b.disabled = true; try { await saveClip(own); mine.push(own); toast('내 클립에 담았어요.'); } catch { b.disabled = false; toast('저장하지 못했어요.', true); } } }, '이 클립 내 클립에 담기');
+  const save = cut => { const b = h('button', { type: 'button', onclick: async () => { b.disabled = true; try { const { exportMovie } = await import('./media.js'), clip = room.clip(); const blob = await exportMovie(clip, bgmOf(clip, await clipAudio(clip)), castOf(S, cut).takes, S.subs, p => { b.textContent = `영상 만드는 중 ${Math.round(p * 100)}%`; }); download(blob, `${clip.title}${cut ? ' ' + cut + '컷' : ''}.mp4`); toast('영상을 저장했어요.'); } catch (e) { console.error(e); toast(e.message, true); } b.disabled = false; b.textContent = label; } }), label = (cut ? cut + '컷 ' : '') + '영상 저장'; b.textContent = label; return b; };
+  const own = room.clip(), keep = own && !own.builtin && !own.stock && !mine.some(m => m.id === own.id) && h('button.ghost', { type: 'button', onclick: async e => { const b = e.currentTarget; b.disabled = true; try { await saveClip(own); mine.push(own); toast('내 클립에 담았어요.'); } catch { b.disabled = false; toast('저장하지 못했어요.', true); } } }, '이 클립 내 클립에 담기');
   side.main.append(h('h1.star', {}, head), vs ? h('p', {}, r.duel === 'draw' ? `맞대결은 ${r.ab.A} 대 ${r.ab.B}, 무승부예요.` : `맞대결은 ${r.ab.A} 대 ${r.ab.B}, ${room.name_(S.cast[S.vs][r.duel === 'A' ? 0 : 1])} 님이 이겼어요.`) : '', seen,
     h('div.row', {}, cuts.map(c => h('button', { type: 'button', onclick: () => replay(c) }, (c ? c + '컷 ' : '') + '다시 보기')), cuts.map(save), keep),
     h('div.scroll', {}, h('table.table', {}, h('thead', {}, h('tr', {}, h('th', {}, '배우'), h('th', {}, '배역'), h('th.n', {}, '타이밍 점수'), h('th.n', {}, '받은 표'))), h('tbody', {}, rows.map(({ p, s, v }) => h('tr', {}, h('td', {}, p.name), h('td', {}, [...new Set(T.filter(t => t.pid === p.id).map(t => S.clip.chars.find(c => c.id === t.c).name))].join(', ')), h('td.n', {}, s ?? '없음'), h('td.n', {}, v)))))),

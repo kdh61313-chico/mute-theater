@@ -68,11 +68,12 @@ export class Net {
   }
   callAll(ids) { for (const id of ids) if (id !== this.id && !this.calls.has(id)) { const c = this.peer.call(id, chatOut); if (c) this.#voice(c); } }
   #voice(c) {
-    const a = new Audio(); a.autoplay = true; a.muted = this.muted; this.calls.set(c.peer, { c, a });
+    const a = new Audio(); a.autoplay = true; a.muted = this.muted; a.volume = this.vol ?? 1; this.calls.set(c.peer, { c, a });
     c.on('stream', s => { a.srcObject = s; a.play().catch(() => {}); });
     c.on('close', () => { a.srcObject = null; });
   }
   hang(id) { const v = this.calls.get(id); if (v) { v.a.srcObject = null; v.c.close(); this.calls.delete(id); } }
   muteAll(m) { this.muted = m; for (const v of this.calls.values()) v.a.muted = m; }
+  volume(v) { this.vol = v; for (const x of this.calls.values()) x.a.volume = Math.min(1, v); }
   close() { this.on = {}; for (const id of [...this.calls.keys()]) this.hang(id); this.peer?.destroy(); this.conns.clear(); }
 }

@@ -1,5 +1,7 @@
 // 마이크, 정밀 녹음, 목소리 효과, 배경음 처리, 싱크 점수
-export let ctx = null;
+export let ctx = null, master = null;
+export const vols = { all: +(localStorage.volAll ?? 1), bgm: +(localStorage.volBgm ?? 1) };
+export function setVol(k, v) { vols[k] = v; localStorage[k === 'all' ? 'volAll' : 'volBgm'] = v; if (k === 'all' && master) master.gain.value = v; }
 let micStream = null, micSrc = null, chatGain = null, analyser = null, tap = null;
 export let chatOut = null;           // 음성 채팅으로 나가는 고정 스트림
 export const RATE = 24000;           // 녹음 전송용 샘플레이트
@@ -13,6 +15,7 @@ export async function initAudio() {
     ctx = new AudioContext({ latencyHint: 'interactive' });
     const url = URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' }));
     await ctx.audioWorklet.addModule(url);
+    master = ctx.createGain(); master.gain.value = vols.all; master.connect(ctx.destination);
     chatGain = ctx.createGain(); chatGain.gain.value = 0;
     const dest = ctx.createMediaStreamDestination();
     chatGain.connect(dest); chatOut = dest.stream;
@@ -141,6 +144,7 @@ export function syncScore(x, start, lines) {
 // 원본 소리에서 목소리를 지운 배경음 만들기
 export function makeBgm(orig, lines, mode) {
   if (!orig || mode === 'mute') return null;
+  if (mode === 'ai') mode = 'duck'; // 분리한 배경음이 없을 때의 대비책
   if (mode === 'keep') return orig;
   const sr = orig.sampleRate, n = orig.length, L = orig.getChannelData(0), R = orig.numberOfChannels > 1 ? orig.getChannelData(1) : L;
   const out = new AudioBuffer({ length: n, sampleRate: sr, numberOfChannels: 2 }), a = out.getChannelData(0), b = out.getChannelData(1);
@@ -161,5 +165,5 @@ export function makeBgm(orig, lines, mode) {
 export function beep(f = 660, d = 0.09, v = 0.12) {
   if (!ctx) return; const o = ctx.createOscillator(), g = ctx.createGain();
   o.frequency.value = f; g.gain.setValueAtTime(v, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + d);
-  o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime + d);
+  o.connect(g).connect(master); o.start(); o.stop(ctx.currentTime + d);
 }

@@ -22,6 +22,13 @@ export async function cutVideo(file, start, end, onProgress) {
   conv.onProgress = onProgress; await conv.execute();
   return { video: new Blob([target.buffer], { type: 'video/mp4' }), lostAudio };
 }
+export async function encodeAudio(buf) {
+  const M = await lib(), codec = await M.getFirstEncodableAudioCodec(['aac', 'opus'], { numberOfChannels: 2, sampleRate: buf.sampleRate }) || await M.getFirstEncodableAudioCodec(['aac', 'opus'], { numberOfChannels: 2, sampleRate: 48000 }), target = new M.BufferTarget();
+  if (!codec) throw new Error('이 브라우저는 소리 저장을 지원하지 않아요.');
+  if (codec === 'opus') { const o = new OfflineAudioContext(2, Math.ceil(buf.duration * 48000), 48000), s = o.createBufferSource(); s.buffer = buf; s.connect(o.destination); s.start(); buf = await o.startRendering(); }
+  const output = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target }), src = new M.AudioBufferSource({ codec, bitrate: 128e3 });
+  output.addAudioTrack(src); await output.start(); await src.add(buf); src.close(); await output.finalize(); return new Blob([target.buffer], { type: 'audio/mp4' });
+}
 // 완성본을 MP4로 뽑는다
 export async function exportMovie(clip, bgm, takes, subs, onProgress) {
   const M = await lib(), { v, a } = await codecs(M, W, H), target = new M.BufferTarget(), fps = 30;
@@ -42,7 +49,7 @@ export async function exportMovie(clip, bgm, takes, subs, onProgress) {
   let last = null;
   for (let i = 0; i < n; i++) {
     if (frames) { const f = await frames.next(); if (f.value) last = f.value.canvas; }
-    paint(g, clip, i / fps, last, mouth, subs); await vs.add(i / fps, 1 / fps); if (i % 10 === 0) onProgress?.(i / n);
+    paint(g, clip, i / fps, last, mouth, subs); if (clip.film && i < fps * 4) { g.font = '500 22px sans-serif'; g.textAlign = 'left'; g.lineWidth = 5; g.strokeStyle = '#000'; g.fillStyle = '#fff'; const s = `장면: ${clip.film} © Blender Foundation, CC BY 3.0`; g.strokeText(s, 24, 36); g.fillText(s, 24, 36); } await vs.add(i / fps, 1 / fps); if (i % 10 === 0) onProgress?.(i / n);
   }
   vs.close(); await audio; await output.finalize();
   return new Blob([target.buffer], { type: 'video/mp4' });

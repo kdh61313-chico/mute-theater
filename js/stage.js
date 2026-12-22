@@ -1,16 +1,18 @@
 // 영상(또는 기본 장면) + 배경음 + 녹음을 오디오 시계 하나에 맞춰 재생한다
-import { ctx, makeBgm, i16Buffer, RATE } from './audio.js';
+import { ctx, master, vols, makeBgm, i16Buffer, RATE } from './audio.js';
 import { SCENES, drawScene, sceneMusic, W, H } from './scenes.js';
 export const FONT = '"IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
-const origCache = new Map();
-export async function origAudio(clip) {
-  const k = clip.id;
-  if (!origCache.has(k)) {
-    if (origCache.size > 6) origCache.delete(origCache.keys().next().value);
-    origCache.set(k, clip.builtin ? await sceneMusic(clip) : await clip.video.arrayBuffer().then(b => ctx.decodeAudioData(b)).catch(() => null));
+const cache = new Map();
+const decode = b => b ? b.arrayBuffer().then(x => ctx.decodeAudioData(x)).catch(() => null) : null;
+export async function clipAudio(clip) {
+  const k = clip.id + '|' + (clip.bed?.size || 0);
+  if (!cache.has(k)) {
+    if (cache.size > 5) cache.delete(cache.keys().next().value);
+    const [orig, bed] = await Promise.all(clip.builtin ? [sceneMusic(clip), null] : [decode(clip.video), decode(clip.bed)]); cache.set(k, { orig, bed });
   }
-  return origCache.get(k);
+  return cache.get(k);
 }
+export const bgmOf = (clip, { orig, bed }) => clip.bgm === 'ai' && bed ? bed : makeBgm(orig, clip.lines, clip.bgm);
 export function takeBuffer(t) { return t.buf || (t.buf = i16Buffer(t.pcm)); }
 export function mouthOf(takes) {
   return t => cid => {
@@ -39,14 +41,15 @@ export class Stage {
   constructor(canvas) { this.cv = canvas; canvas.width = W; canvas.height = H; this.g = canvas.getContext('2d'); this.tok = 0; this.t = 0; this.nodes = []; this.mouth = null; this.subs = false; }
   async load(clip) {
     this.stop(); this.clip = clip; this.mouth = idleMouth(clip);
-    this.orig = await origAudio(clip); this.refresh();
+    await this.audio();
     if (!clip.builtin) {
       const v = this.v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = this.url = URL.createObjectURL(clip.video);
       await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error('이 브라우저에서 영상을 재생할 수 없어요. 크롬 최신 버전을 써 주세요.')); });
     }
     await this.seek(0);
   }
-  refresh() { this.bgm = makeBgm(this.orig, this.clip.lines, this.clip.bgm); }
+  async audio() { this.snd = await clipAudio(this.clip); this.orig = this.snd.orig; this.refresh(); }
+  refresh() { this.bgm = bgmOf(this.clip, this.snd); }
   draw(t = this.t) { this.t = t; paint(this.g, this.clip, t, this.v, this.mouth, this.subs); }
   async seek(t) {
     const v = this.v;
@@ -56,13 +59,13 @@ export class Stage {
   #node(buf, when, off, dur, gain) {
     if (off < 0) { when -= off; dur += off; off = 0; }
     dur = Math.min(dur, buf.duration - off); if (dur <= 0) return;
-    const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = buf; g.gain.value = gain; s.connect(g).connect(ctx.destination); s.start(when, off, dur); this.nodes.push(s);
+    const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = buf; g.gain.value = gain; s.connect(g).connect(master); s.start(when, off, dur); this.nodes.push(s);
   }
   // audio: 'bgm' | 'orig' | 'none'. onStart(t0)는 소리가 시작될 오디오 시각을 알려준다
   async play({ from = 0, to = this.clip.dur, takes = [], audio = 'bgm', bgmGain = 0.8, onStart, onTick, onEnd } = {}) {
     this.stop(); const tok = ++this.tok; await this.seek(from); if (tok !== this.tok) return;
     const t0 = ctx.currentTime + 0.15, b = audio === 'orig' ? this.orig : audio === 'bgm' ? this.bgm : null;
-    if (b) this.#node(b, t0, from, to - from, bgmGain);
+    if (b) this.#node(b, t0, from, to - from, audio === 'orig' ? 1 : bgmGain * vols.bgm);
     for (const k of takes) this.#node(takeBuffer(k), t0, from - k.start, to - from, k.gain ?? 1);
     onStart?.(t0); this.playing = true; let rolling = false;
     const now = () => from + ctx.currentTime - t0 - (ctx.outputLatency || 0);
