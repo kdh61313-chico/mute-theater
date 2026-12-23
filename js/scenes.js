@@ -1,6 +1,7 @@
 // 직접 만든 기본 장면들. 영상 파일 없이 캔버스로 그리고, 배경음도 합성한다. (저작권 걱정 없음)
 import { noiseBuf } from './audio.js';
 import { TALES, TALE_BG, LOOKS, hanbok } from './tales.js';
+import { LIFE, LIFE_BG } from './life.js';
 export const W = 1280, H = 720;
 const L = (c, s, e, t) => ({ c, s, e, t });
 
@@ -32,8 +33,8 @@ export const SCENES = [
       L('b', 13.4, 15.4, '막내, 입에 캐러멜 묻었다.'), L('c', 15.9, 18, '이건... 원래 있던 점이에요!'), L('d', 18.4, 20, '어제는 없었는데.'), L('e', 20.6, 23, '아이고, 그거 내가 먹었다.'), L('a', 23.6, 25.2, '...할머니?'),
       L('e', 25.7, 28.2, '이름을 써 놨어야지, 이놈아!'), L('a', 28.8, 30.6, '죄송합니다, 할머니.'), L('c', 31, 33, '(이 조직 괜찮은 건가...)')],
     shots: [[0, 640, 1.7], [3.7, 640, 1], [5.8, 400, 1.8], [8.4, 160, 1.8], [11.2, 880, 1.8], [13.3, 640, 1.2], [15.8, 880, 2.3], [18.3, 160, 2], [20.5, 1120, 1.8], [23.5, 640, 2.2], [25.6, 1120, 2], [28.7, 640, 1.8], [30.9, 880, 2.2]] },
-  ...TALES,
-].map(s => ({ ...s, builtin: true, rev: 1, bgm: 'keep', by: s.tale ? '옛날이야기' : '기본 장면' }));
+  ...TALES, ...LIFE,
+].map(s => ({ ...s, builtin: true, rev: 1, bgm: 'keep', by: s.tale ? '옛날이야기' : s.life ? '공감 백 퍼센트' : '기본 장면' }));
 
 const rr = (g, x, y, w, h, r) => { g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); };
 const ell = (g, x, y, a, b, rot = 0) => { g.beginPath(); g.ellipse(x, y, a, b, rot, 0, 7); g.fill(); };
@@ -41,7 +42,7 @@ const poly = (g, ...p) => { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo
 const rnd = i => { const x = Math.sin(i * 127.1) * 43758.5; return x - Math.floor(x); };
 
 const BG = {
-  ...TALE_BG,
+  ...TALE_BG, ...LIFE_BG,
   kitchen(g, t) {
     g.fillStyle = '#23304a'; g.fillRect(0, 0, W, H);
     g.fillStyle = '#2c3b59'; for (let y = 0; y < 5; y++) for (let x = 0; x < 13; x++) g.fillRect(x * 100 + 3, y * 100 + 3, 94, 94);
@@ -97,7 +98,16 @@ const BG = {
   },
 };
 
-function person(g, c, t, m, i) {
+// 표정: 대사에 맞춰 얼굴 위에 덧그린다
+const FEEL = {
+  땀(g, t) { g.fillStyle = '#7fd0ff'; for (const [x, y, p] of [[-112, -330, 0], [116, -300, 0.5]]) { const q = (t * 0.9 + p) % 1; g.globalAlpha = 1 - q; ell(g, x, y + q * 70, 11, 15); poly(g, [x - 9, y - 6 + q * 70], [x + 9, y - 6 + q * 70], [x, y - 30 + q * 70]); } g.globalAlpha = 1; },
+  눈물(g, t) { g.fillStyle = '#7fd0ff'; for (const d of [-1, 1]) { rr(g, d * 46 - 9, -236, 18, 70 + Math.sin(t * 9) * 8, 9); ell(g, d * 46, -160 + (t * 60) % 40, 10, 12); } },
+  화남(g, t) { const s = 1 + Math.sin(t * 12) * 0.12; g.save(); g.translate(92, -352); g.scale(s, s); g.strokeStyle = '#e8303f'; g.lineWidth = 10; g.lineCap = 'round'; for (let j = 0; j < 4; j++) { g.rotate(Math.PI / 2); g.beginPath(); g.moveTo(8, 28); g.quadraticCurveTo(8, 8, 28, 8); g.stroke(); } g.restore(); },
+  하트(g, t) { g.fillStyle = 'rgba(255,100,130,.45)'; for (const d of [-1, 1]) ell(g, d * 66, -212, 21, 12); g.fillStyle = '#ff5f86'; for (let j = 0; j < 3; j++) { const q = (t * 0.5 + j / 3) % 1, x = 118 + Math.sin(t * 3 + j * 2) * 14 - j * 116, y = -330 - q * 90, r = 13; g.globalAlpha = 1 - q; ell(g, x - r * 0.7, y, r, r); ell(g, x + r * 0.7, y, r, r); poly(g, [x - r * 1.6, y + 5], [x + r * 1.6, y + 5], [x, y + r * 2.3]); } g.globalAlpha = 1; },
+  놀람(g, t) { g.strokeStyle = '#ffd23f'; g.lineWidth = 10; g.lineCap = 'round'; const o = Math.sin(t * 14) * 5; for (let j = -2; j <= 2; j++) { const a = -Math.PI / 2 + j * 0.42; g.beginPath(); g.moveTo(Math.cos(a) * 168, -240 + Math.sin(a) * (168 + o)); g.lineTo(Math.cos(a) * 205, -240 + Math.sin(a) * (205 + o)); g.stroke(); } },
+  반짝(g, t) { g.fillStyle = '#ffe98a'; for (const [x, y, p] of [[-134, -340, 0], [138, -318, 1.6], [124, -190, 3]]) { const r = 12 + 13 * Math.abs(Math.sin(t * 3 + p)), q = r * 0.24; poly(g, [x, y - r], [x + q, y - q], [x + r, y], [x + q, y + q], [x, y + r], [x - q, y + q], [x - r, y], [x - q, y - q]); } },
+};
+function person(g, c, t, m, i, mood) {
   const k = c.look, s = k.s || 1, talk = Math.min(1, m), skin = k.skin || '#f0c39d', ink = '#22181c', X = LOOKS[k.hair], animal = X?.animal || k.hair === 'fish' || k.hair === 'dino' || k.hair === 'robot';
   g.save(); g.translate(k.x, 610 + (k.y || 0)); g.scale(s, s); g.translate(0, Math.sin(t * 2 + i) * 3 - talk * 10); g.rotate(Math.sin(t * 9 + i) * 0.03 * talk);
   X?.back?.(g, k);
@@ -140,6 +150,7 @@ function person(g, c, t, m, i) {
   if (k.hair === 'fedora') { g.fillStyle = '#2c2c3a'; ell(g, 0, -312, 158, 21); rr(g, -86, -402, 172, 92, 34); g.fillStyle = '#b3263a'; g.fillRect(-86, -338, 172, 20); }
   if (k.hair === 'helmet') { g.fillStyle = '#e8542f'; g.beginPath(); g.ellipse(0, -276, 122, 112, 0, Math.PI, 0); g.fill(); g.fillStyle = '#fff'; g.fillRect(-14, -386, 28, 104); g.fillStyle = '#b53a1c'; rr(g, -124, -288, 248, 16, 8); }
   X?.top?.(g, k);
+  FEEL[mood]?.(g, t);
   g.restore();
 }
 
@@ -152,13 +163,13 @@ export function drawScene(g, sc, t, mouth) {
   const cyy = Math.min(H - H / 2 / zoom, Math.max(H / 2 / zoom, cy));
   g.save(); g.translate(W / 2, H / 2); g.scale(zoom, zoom); g.translate(-cx, -cyy);
   BG[sc.bg](g, t);
-  sc.chars.filter(c => c.look).forEach((c, i) => person(g, c, t, mouth(c.id), i));
+  sc.chars.filter(c => c.look).forEach((c, i) => person(g, c, t, mouth(c.id), i, sc.moods?.find(x => x[2] === c.id && t >= x[0] && t < x[1])?.[3]));
   BG[sc.bg + 'F']?.(g, t);
   g.restore();
 }
 
 export async function sceneMusic(sc) {
-  const o = new OfflineAudioContext(2, Math.ceil(sc.dur * 32000), 32000), out = o.createGain(); out.gain.value = sc.tale ? 1.05 : 0.5; out.connect(o.destination);
+  const o = new OfflineAudioContext(2, Math.ceil(sc.dur * 32000), 32000), out = o.createGain(); out.gain.value = sc.tale || sc.life ? 1.05 : 0.5; out.connect(o.destination);
   const note = (t, f, d, v, type = 'triangle', pan = 0) => { if (t >= sc.dur) return; const a = o.createOscillator(), g = o.createGain(), p = o.createStereoPanner(); a.type = type; a.frequency.value = f; p.pan.value = pan; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0008, t + d); a.connect(g).connect(p).connect(out); a.start(t); a.stop(t + d); };
   const nb = noiseBuf(o, 0.5, 4), hit = (t, f, v) => { if (t >= sc.dur) return; const s = o.createBufferSource(), q = o.createBiquadFilter(), g = o.createGain(); s.buffer = nb; q.type = 'bandpass'; q.frequency.value = f; g.gain.value = v; s.connect(q).connect(g).connect(out); s.start(t); };
   const m = n => 440 * 2 ** ((n - 69) / 12);
@@ -168,6 +179,11 @@ export async function sceneMusic(sc) {
   // 옛날이야기: 장구처럼 두드리는 장단 위에 다섯 음 가락
   const beat = { folk: 0.3, march: 0.22, spook: 0.42 }[sc.music];
   if (beat) { const sc5 = sc.music === 'spook' ? [50, 53, 55, 57, 60] : [57, 60, 62, 64, 67], tune = [2, 3, 4, 3, 2, 0, 1, 2, 4, 4, 3, 2, 1, 2, 0, 0, 3, 4, 2, 3, 1, 0, 2, 1]; for (let i = 0, t = 0; t < sc.dur; i++, t += beat) { const k = i % 12; if (k === 0 || k === 7) { note(t, m(33), 0.4, 0.5, 'sine'); hit(t, 180, 0.7); } if ([3, 5, 8, 10, 11].includes(k)) hit(t, 1700, 0.3); if (i % 2 === 0) { const n = sc5[tune[(i / 2) % 24]]; note(t, m(n), beat * 2.6, 0.17, 'triangle', -0.3); if (i % 4 === 0) note(t + 0.02, m(n - 12), beat * 3, 0.09, 'sine', 0.4); } } }
+  // 공감 장면: 통통 튀는 팝, 초조한 시계, 능청스러운 걸음
+  else if (sc.life) { const pop = sc.music === 'pop', tick = sc.music === 'tick', st = pop ? 0.24 : tick ? 0.5 : 0.36, root = pop ? [48, 53, 55, 48] : tick ? [45, 45, 41, 40] : [43, 48, 41, 46];
+    for (let i = 0, t = 0; t < sc.dur; i++, t += st) { const r = root[Math.floor(i / 8) % 4]; if (pop) { if (i % 4 === 0) note(t, m(r - 12), 0.3, 0.42, 'sine'); if (i % 4 === 2) hit(t, 1500, 0.35); [0, 4, 7].forEach((n, j) => i % 8 in { 0: 1, 3: 1, 6: 1 } && note(t, m(r + 12 + n), 0.3, 0.09, 'triangle', j / 2 - 0.5)); if (i % 2) note(t, m(r + 24 + [0, 4, 7, 9][(i >> 1) % 4]), 0.2, 0.07, 'sine', 0.4); }
+      else if (tick) { hit(t, i % 2 ? 2600 : 3400, 0.5); if (i % 4 === 0) note(t, m(r), 1.6, 0.26, 'triangle'); if (i % 8 === 5) note(t, m(r + 27), 0.5, 0.1, 'sine', 0.4); }
+      else { note(t, m(r + [0, 7, 3, 7, 0, 6, 7, 3][i % 8] - (i % 2 ? 0 : 12)), 0.24, 0.3); if (i % 2) hit(t, 4200, 0.18); if (i % 8 > 5) note(t, m(r + 24 + i % 3), 0.16, 0.08, 'square', 0.4); } } }
   else for (const [t] of sc.shots.slice(1)) hit(t, 300, 0.35);
   if (sc.id === 'b-space') { note(7.6, 988, 0.5, 0.25, 'sine'); note(7.9, 784, 0.7, 0.25, 'sine'); }
   if (sc.id === 'b-court') for (const t of [0.15, 0.35, 26.1, 26.35, 26.6]) hit(t, 700, 2);
