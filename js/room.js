@@ -25,8 +25,16 @@ export const pending = S => { const t = tasksOf(S).filter(t => !S.done[t.key]); 
 
 export class Room {
   constructor(name, ui) { this.name = name; this.ui = ui; this.takes = new Map(); this.clips = new Map(); this.round = -1; this.net = null; this.keys = {}; this.timers = {}; this.alias = {}; }
-  static fresh() { return { phase: 'lobby', round: 0, players: [], mode: 'together', subs: true, twist: {}, missions: {}, fx: {}, clip: null, cast: {}, vs: null, done: {}, voted: [], result: null, wins: {}, hs: {}, writer: {}, wrote: [], series: null, genre: null, situ: null, picks: {} }; }
+  static fresh() { return { phase: 'lobby', round: 0, players: [], mode: 'together', subs: true, twist: {}, missions: {}, fx: {}, clip: null, cast: {}, vs: null, done: {}, voted: [], result: null, wins: {}, hs: {}, writer: {}, wrote: [], series: null, genre: null, situ: null, daily: null, script: null, picks: {} }; }
   async host() { this.isHost = true; const n = this.net = new Net(); this.#wire(); await n.hostRoom(); this.me = n.id; this.S = Room.fresh(); this.#add(this.me, this.name); this.push(); }
+  // 방장이 새로고침한 뒤 같은 방을 다시 연다. 녹음은 사라지므로 장면 고르기부터 이어 간다
+  async reopen(seat, mine) {
+    this.isHost = true; const n = this.net = new Net(); this.#wire(); await n.hostRoom(seat.code); this.me = n.id; const S = this.S = { ...Room.fresh(), ...seat.S }; this.keys = seat.keys || {}; this.#restore();
+    const c = S.clip; if (c && !c.builtin && !c.stock) { const f = mine.find(x => x.id === c.id && x.rev === c.rev); if (f) this.#store(c, { video: f.video, bed: f.bed }); else { S.clip = null; S.cast = {}; } }
+    S.phase = 'lobby'; S.done = {}; S.result = null; if (S.series?.played >= S.series?.total) S.series = { total: S.series.total, played: 0, pts: {} };
+    for (const p of S.players) { p.late = false; p.off = p.id !== this.me; if (p.off) this.timers[p.id] = setTimeout(() => this.#gone(p.id), 60000); } this.push();
+  }
+  static seat() { try { const s = JSON.parse(sessionStorage.hostSeat || 'null'); return s && Date.now() - s.at < 6e5 && s.S?.players?.length ? s : null; } catch { return null; } }
   solo() { this.isHost = true; this.me = 'solo'; this.S = Room.fresh(); this.#add('solo', this.name); this.push(); }
   async join(code) {
     code = code.trim().toUpperCase(); let seat = null; try { seat = JSON.parse(sessionStorage.seat || 'null'); } catch {}
@@ -34,7 +42,8 @@ export class Room {
   #hello() { this.resume = true; this.sent = null; this.act({ a: 'hello', name: this.name, key: this.key }); }
   async #relink() {
     if (this.linking || this.dead) return; this.linking = true; this.ui.link?.(true);
-    for (let i = 0; i < 6 && !this.dead; i++) { try { await sleep(i ? 2000 : 400); if (this.dead) return; await this.net.link(7000); this.linking = false; this.ui.link?.(false); this.#hello(); return; } catch (e) { console.warn(e.message); } }
+    const end = Date.now() + 55000;   // 방장이 새로고침하고 돌아올 시간까지 기다린다
+    for (let i = 0; Date.now() < end && !this.dead; i++) { try { await sleep(i ? 2000 : 400); if (this.dead) return; await this.net.link(7000); this.linking = false; this.ui.link?.(false); this.#hello(); return; } catch (e) { console.warn(e.message); } }
     this.linking = false; if (!this.dead) this.ui.ended('방장과 연결이 끊겨서 방이 닫혔어요.');
   }
   #wire() {
@@ -46,7 +55,7 @@ export class Room {
     n.on.error = e => this.ui.toast(e.message, true);
   }
   leave() {
-    const n = this.net; this.dead = true; this.net = null; Object.values(this.timers).forEach(clearTimeout); clearTimeout(this.goT); try { sessionStorage.removeItem('seat'); } catch {} if (!n) return;
+    const n = this.net; this.dead = true; this.net = null; Object.values(this.timers).forEach(clearTimeout); clearTimeout(this.goT); try { sessionStorage.removeItem('seat'); sessionStorage.removeItem('hostSeat'); } catch {} if (!n) return;
     n.send(JSON.stringify(this.isHost ? { t: 'full', why: '방장이 방을 닫았어요.' } : { a: 'bye' })); n.on = {}; setTimeout(() => n.close(), 400);
   }
   act(m) { if (this.isHost) this.#handle(this.me, m); else this.net?.send(JSON.stringify(m)); }
@@ -101,7 +110,7 @@ export class Room {
     this.alias[from] = to; for (const [k, t] of [...this.takes]) if (t.pid === from) { this.takes.delete(k); const key = k.replace(from, to); this.takes.set(key, { ...t, key, pid: to }); }
   }
   // ── 방장 ──
-  push() { if (this.dead) return; const j = JSON.stringify(this.S); this.net?.send(JSON.stringify({ t: 'state', S: JSON.parse(j) })); this.#apply(JSON.parse(j)); }
+  push() { if (this.dead) return; const j = JSON.stringify(this.S); this.net?.send(JSON.stringify({ t: 'state', S: JSON.parse(j) })); if (this.net) try { sessionStorage.hostSeat = JSON.stringify({ code: this.net.code, at: Date.now(), keys: this.keys, S: this.S }); } catch {} this.#apply(JSON.parse(j)); }
   #all(m) { this.net?.send(JSON.stringify(m)); this.#event(m); }
   #add(id, name) {
     const S = this.S, used = S.players.map(p => p.color); let n = String(name || '손님').trim().slice(0, 12) || '손님', b = n, i = 2;
@@ -110,9 +119,9 @@ export class Room {
   }
   setClip(c) {
     const S = this.S; if (c.builtin) S.clip = metaOf(c), S.clip.shots = undefined; else { S.clip = metaOf(c); if (!c.stock) this.#store(c, { video: c.video, bed: c.bed }); }
-    S.clip.chars = [...S.clip.chars]; S.clip.lines = S.clip.lines.map(l => ({ ...l })); this.#narr(); S.cast = {}; S.vs = c.chars[0]?.id; if (S.mode === 'story' && !c.lines.length) S.mode = 'together'; this.push();
+    S.clip.chars = [...S.clip.chars]; S.clip.lines = S.clip.lines.map(l => ({ ...l })); S.daily = null; S.script = null; this.#narr(); S.cast = {}; S.vs = c.chars[0]?.id; if (S.mode === 'story' && !c.lines.length) S.mode = 'together'; this.push();
   }
-  set(o) { if (o.twist?.improv && o.twist.script) o.twist[this.S.twist.improv ? 'improv' : 'script'] = false; Object.assign(this.S, o); if (o.twist) this.#narr(); this.push(); }
+  set(o) { if (o.twist?.improv && o.twist.script) o.twist[this.S.twist.improv ? 'improv' : 'script'] = false; Object.assign(this.S, o); if (o.twist || o.mode) this.S.daily = null; if (o.twist) this.#narr(); this.push(); }
   // 해설자 규칙이 켜져 있으면 배역과 대사를 더하고, 꺼지면 뺀다
   #narr() {
     const S = this.S, c = S.clip; if (!c || c.chars.some(x => x.id === NA) === !!S.twist.narr) return;
@@ -121,6 +130,9 @@ export class Room {
   }
   // 장면, 재미 규칙, 배역을 한 번에 무작위로 정한다
   surprise(c) { const k = shuffle(Object.keys(TWISTS).filter(x => x !== 'mask' || this.S.players.length > 2)).slice(0, 1 + Math.floor(Math.random() * 2)); this.S.twist = Object.fromEntries(k.filter(x => x !== 'script' || !k.includes('improv')).map(x => [x, true])); this.S.mode = 'together'; this.setClip(c); this.deal(); }
+  challenge(d) { const S = this.S; S.twist = Object.fromEntries(d.rules.map(x => [x, true])); S.mode = 'together'; this.setClip(d.clip); this.S.daily = d.day; this.deal(); }
+  // 해설자 줄은 두고 배역 대사만 새 글로 바꾼다
+  script(t, name) { let i = 0; for (const l of this.S.clip.lines) if (l.c !== NA) l.t = String(t[i++] ?? l.t).slice(0, 60); this.S.script = name; this.push(); }
   castTo(c, slot, pid) { const a = [...(this.S.cast[c] || [])]; a[slot] = pid || null; if (pid && a[1 - slot] === pid) a[1 - slot] = null; this.S.cast[c] = a; this.push(); }
   deal() {
     const S = this.S, bag = []; S.cast = {}; const next = () => { if (!bag.length) bag.push(...shuffle(S.players.map(p => p.id))); return bag.pop(); };

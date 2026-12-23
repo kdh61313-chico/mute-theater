@@ -23,11 +23,12 @@ export class Net {
       p.on('call', c => { c.answer(chatOut); this.#voice(c); });
     });
   }
-  async hostRoom() {
+  // code를 주면 새로고침하기 전에 쓰던 방 번호를 되찾는다. 서버가 옛 연결을 정리할 때까지 잠시 걸릴 수 있다
+  async hostRoom(code) {
     this.host = true;
     for (let i = 0; ; i++) {
-      this.code = uid(5).toUpperCase();
-      try { await this.open(PREFIX + this.code.toLowerCase()); break; } catch (e) { this.peer.destroy(); if (e.type !== 'unavailable-id' || i > 3) throw e; }
+      this.code = code || uid(5).toUpperCase();
+      try { await this.open(PREFIX + this.code.toLowerCase()); break; } catch (e) { this.peer.destroy(); if (e.type !== 'unavailable-id' || i > (code ? 14 : 3)) throw code && e.type === 'unavailable-id' ? new Error('방 번호가 아직 정리되지 않았어요. 잠시 뒤 다시 눌러 주세요.') : e; if (code) await new Promise(r => setTimeout(r, 1500)); }
     }
     this.peer.on('connection', c => c.on('open', () => this.#wire(c)));
   }
