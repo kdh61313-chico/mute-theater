@@ -2,7 +2,7 @@
 import { uid } from './util.js';
 import { chatOut } from './audio.js';
 const PREFIX = 'mute-theater-v1-';
-const opts = () => {
+export const peerOpts = () => {
   const o = { debug: 1 };
   // 로컬 테스트용 시그널링 서버
   if (['localhost', '127.0.0.1'].includes(location.hostname)) { const p = new URLSearchParams(location.search).get('broker'); if (p) Object.assign(o, { host: 'localhost', port: +p, path: '/', secure: false, config: { iceServers: [] } }); }
@@ -16,7 +16,7 @@ export class Net {
   emit(k, ...a) { this.on[k]?.(...a); }
   open(id) {
     return new Promise((ok, no) => {
-      const p = this.peer = new Peer(id, opts()); let up = false;
+      const p = this.peer = new Peer(id, peerOpts()); let up = false;
       p.on('open', i => { this.id = i; up = true; ok(i); });
       p.on('error', e => { const x = new Error(ERR[e.type] || '연결 오류: ' + e.type); x.type = e.type; if (!up) no(x); else this.emit('error', x); });
       p.on('disconnected', () => { if (!p.destroyed) setTimeout(() => { if (!p.destroyed && p.disconnected) p.reconnect(); }, 2000); });

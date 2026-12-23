@@ -3,7 +3,7 @@ import { h, toast, download } from './util.js';
 import { Stage, FONT, mouthOf } from './stage.js';
 import { dress } from './genre.js';
 import { W, H } from './scenes.js';
-export function memeMaker(clip, takes) {
+export function memeMaker(clip, takes, at = null) {
   const cv = h('canvas.screen'), st = new Stage(cv), ready = st.load(clip).then(() => { st.mouth = mouthOf(takes); });
   let t = 0, busy = false, want = null;
   const top = h('input', { maxLength: 40, placeholder: '위 글자', oninput: () => paint() }), bot = h('input', { maxLength: 40, placeholder: '아래 글자', oninput: () => paint() });
@@ -20,7 +20,7 @@ export function memeMaker(clip, takes) {
   const blob = () => new Promise(r => { paint(); cv.toBlob(r, 'image/png'); });
   const copy = navigator.clipboard?.write && window.ClipboardItem && h('button', { type: 'button', onclick: async () => { try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': await blob() })]); toast('그림을 복사했어요. 채팅방에 붙여 넣으세요.'); } catch { toast('복사하지 못했어요. 저장 버튼을 써 주세요.', true); } } }, '복사');
   document.fonts?.load('90px "Black Han Sans"', '가').then(() => paint()).catch(() => {});
-  ready.then(() => clip.lines[0] ? pick(clip.lines[Math.floor(clip.lines.length / 2)]) : go(0)).catch(e => toast(e.message, true));
+  ready.then(() => at != null ? (slide.value = at, go(at)) : clip.lines[0] ? pick(clip.lines[Math.floor(clip.lines.length / 2)]) : go(0)).catch(e => toast(e.message, true));
   const el = h('div.meme', {}, cv, slide, h('div.memelines', {}, clip.lines.filter(l => l.t).map(l => h('button', { type: 'button', onclick: () => pick(l) }, l.t))), h('div.row', {}, top, bot), h('div.row', {}, h('button.primary', { type: 'button', onclick: async () => download(await blob(), clip.title + ' 짤.png') }, '짤 저장'), copy));
   return { el, stop: () => st.destroy() };
 }
