@@ -162,9 +162,9 @@ export function drawScene(g, sc, t, mouth) {
   const zoom = a[2] * (1 + (t - a[0]) * 0.008), cx = Math.min(W - W / 2 / zoom, Math.max(W / 2 / zoom, a[1])), cy = zoom > 1.3 ? 390 : 360 + (zoom - 1) * 60;
   const cyy = Math.min(H - H / 2 / zoom, Math.max(H / 2 / zoom, cy));
   g.save(); g.translate(W / 2, H / 2); g.scale(zoom, zoom); g.translate(-cx, -cyy);
-  BG[sc.bg](g, t);
+  BG[sc.bg](g, t, sc);
   sc.chars.filter(c => c.look).forEach((c, i) => person(g, c, t, mouth(c.id), i, sc.moods?.find(x => x[2] === c.id && t >= x[0] && t < x[1])?.[3]));
-  BG[sc.bg + 'F']?.(g, t);
+  BG[sc.bg + 'F']?.(g, t, sc);
   g.restore();
 }
 

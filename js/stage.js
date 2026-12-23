@@ -1,6 +1,6 @@
 // 영상(또는 기본 장면) + 배경음 + 녹음을 오디오 시계 하나에 맞춰 재생한다
 import { ctx, master, vols, makeBgm, i16Buffer, RATE } from './audio.js';
-import { SCENES, drawScene, sceneMusic, W, H } from './scenes.js';
+import { drawScene, sceneMusic, W, H } from './scenes.js';
 import { genreBgm, dress } from './genre.js';
 import { drawCues } from './cues.js';
 import { NA } from './fun.js';
@@ -8,7 +8,7 @@ export const FONT = '"IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic",
 const cache = new Map();
 const decode = b => b ? b.arrayBuffer().then(x => ctx.decodeAudioData(x)).catch(() => null) : null;
 export async function clipAudio(clip) {
-  const k = clip.id + '|' + (clip.bed?.size || 0);
+  const k = clip.id + '|' + (clip.rev || 0) + '|' + (clip.bed?.size || 0);
   if (!cache.has(k)) {
     if (cache.size > 5) cache.delete(cache.keys().next().value);
     const [orig, bed] = await Promise.all(clip.builtin ? [sceneMusic(clip), null] : [decode(clip.video), decode(clip.bed)]); cache.set(k, { orig, bed });
@@ -96,7 +96,6 @@ export class Stage {
   stop() { this.tok++; this.playing = false; cancelAnimationFrame(this.raf); clearTimeout(this.timer); for (const n of this.nodes) { try { n.stop(); } catch {} } this.nodes = []; this.v?.pause(); }
   destroy() { this.stop(); if (this.v) { this.v.removeAttribute('src'); this.v.load(); URL.revokeObjectURL(this.url); } }
 }
-export const builtinById = id => SCENES.find(s => s.id === id);
 
 // 대사 타이밍 띠: 재생선은 고정되고 대사가 왼쪽으로 흐른다
 export function drawStrip(cv, clip, t, { mine = null, env = null, envStart = 0, text = true, only = null } = {}) {

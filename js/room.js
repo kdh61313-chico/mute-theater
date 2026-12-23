@@ -8,7 +8,7 @@ import { GENRES } from './genre.js';
 import { CUES, cleanCues } from './cues.js';
 import { situation } from './improv.js';
 import { NA, narrator, narrate, plainClip } from './fun.js';
-import { builtinById } from './stage.js';
+import { builtinOf } from './toon.js';
 export const MAX = 8;
 export const MODES = { together: ['동시 녹음', '각자 따로 녹음하고, 상영회에서 처음 합쳐 들어요.'], story: ['이어 녹음', '대사 순서대로 한 명씩. 바로 앞 대사 소리만 듣고 이어가요.'], versus: ['맞대결', '한 배역을 두 명이 연기하고 투표로 승자를 가려요.'] };
 
@@ -80,7 +80,7 @@ export class Room {
     setTimeout(() => this.act(this.clip() ? { a: 'ready' } : { a: 'need' }));
   }
   #store(m, f) { if (this.clips.size > 5) this.clips.delete(this.clips.keys().next().value); this.clips.set(m.id + m.rev, f); }
-  clip() { const m = this.S.clip; if (!m) return null; if (m.builtin) { const b = builtinById(m.id); return { ...b, lines: m.lines, genre: this.S.genre, chars: [...b.chars, ...m.chars.filter(c => c.id === NA)] }; } const v = this.clips.get(m.id + m.rev); return v ? { ...m, ...v, genre: this.S.genre, ...(this.S.situ && m.sting ? { sting: { ...m.sting, text: '대본 없음!' } } : {}) } : null; }
+  clip() { const m = this.S.clip; if (!m) return null; if (m.builtin) { const b = builtinOf(m); return { ...b, lines: m.lines, genre: this.S.genre, chars: [...b.chars, ...m.chars.filter(c => c.id === NA)] }; } const v = this.clips.get(m.id + m.rev); return v ? { ...m, ...v, genre: this.S.genre, ...(this.S.situ && m.sting ? { sting: { ...m.sting, text: '대본 없음!' } } : {}) } : null; }
   #checkLoaded() {
     if (this.sent === 'pre' + this.round) return;
     if (this.clip() && tasksOf(this.S).every(t => this.S.done[t.key] !== 1 || this.takes.has(t.key))) { this.sent = 'pre' + this.round; setTimeout(() => this.act({ a: 'loaded' })); }

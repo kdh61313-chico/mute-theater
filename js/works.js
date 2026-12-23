@@ -1,6 +1,7 @@
 // 작품 보관함: 완성한 더빙을 이 브라우저에 저장하고 다시 상영한다
 import { h, toast, download, uid } from './util.js';
-import { Stage, mouthOf, bgmOf, clipAudio, builtinById } from './stage.js';
+import { Stage, mouthOf, bgmOf, clipAudio } from './stage.js';
+import { builtinOf } from './toon.js';
 import { listWorks, saveWork, deleteWork, stockFiles, metaOf } from './store.js';
 import { memeMaker } from './meme.js';
 export async function keepWork(clip, takes, subs, cast, cut) {
@@ -10,7 +11,7 @@ export async function keepWork(clip, takes, subs, cast, cut) {
     takes: takes.map(({ key, c, start, score, cues, pcm }) => ({ key, c, start, score, cues, pcm: pcm.slice() })) });
 }
 async function clipOf(w) {
-  if (w.clip.builtin) return { ...builtinById(w.clip.id), lines: w.clip.lines, genre: w.clip.genre };
+  if (w.clip.builtin) return { ...builtinOf(w.clip), lines: w.clip.lines, genre: w.clip.genre };
   return w.clip.stock ? { ...w.clip, ...await stockFiles(w.clip.id) } : w.clip;
 }
 export async function worksPage(app, home, pic) {
@@ -29,6 +30,6 @@ export async function worksPage(app, home, pic) {
   };
   const back = () => { clear(); home(); };
   app.replaceChildren(h('div.wrap', {}, h('header.bar', {}, h('h1', {}, '작품 보관함'), h('div.row', {}, h('button.ghost', { type: 'button', onclick: back }, '처음으로'), works.length > 1 && h('button.primary', { type: 'button', onclick: () => play(works) }, '모두 이어서 상영'))), stage,
-    works.length ? h('div.grid', {}, works.map(w => h('div.clipbox', {}, h('button.clip', { type: 'button', onclick: () => play([w]) }, pic(w.clip.builtin ? builtinById(w.clip.id) : w.clip), h('span', {}, w.title), h('small', {}, `${new Date(w.at).toLocaleDateString('ko-KR')} ${w.cast}`)),
+    works.length ? h('div.grid', {}, works.map(w => h('div.clipbox', {}, h('button.clip', { type: 'button', onclick: () => play([w]) }, pic(w.clip.builtin ? builtinOf(w.clip) : w.clip), h('span', {}, w.title), h('small', {}, `${new Date(w.at).toLocaleDateString('ko-KR')} ${w.cast}`)),
       h('div.tools', {}, h('button', { type: 'button', onclick: async () => { if (confirm(`'${w.title}' 작품을 삭제할까요?`)) { clear(); await deleteWork(w.id); worksPage(app, home, pic); } } }, '삭제'))))) : h('p.hint', {}, '아직 보관한 작품이 없어요. 상영이 끝난 뒤 결과 화면에서 ‘보관함에 담기’를 누르면 여기에 모여요.')));
 }

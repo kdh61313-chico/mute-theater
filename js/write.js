@@ -1,7 +1,7 @@
 // 대사 바꿔치기: 친구가 연기할 대사를 새로 쓴다
 import { h, toast, shuffle } from './util.js';
 import { Stage } from './stage.js';
-const IDEAS = ['아니 근데 진짜로 배고파.', '이거 녹화되고 있는 거 아니지?', '우리 엄마한테는 비밀이다.', '와이파이 비밀번호가 뭐예요?', '어제 산 건데 벌써 고장 났어.', '제가 안 그랬는데요.', '일단 앉아서 얘기해.', '너 혹시 방귀 뀌었어?', '사장님이 미쳤어요!', '그건 제 전문 분야가 아닙니다.', '나 지금 되게 신나.', '양말이 또 한 짝만 없어.', '이 정도면 많이 참았다.', '계산은 네가 해.', '다시 한번 말해 줄래? 못 들은 걸로 할게.', '역시 나는 천재야.', '집에 가고 싶다.', '이거 반품 되나요?', '잠깐만, 전화 좀 받고.', '네? 제가요? 왜요?', '아무도 안 웃네.', '비 오는데 빨래 널었다!', '충전기 있는 사람!', '나 사실 너희 둘이 아는 사이인 줄 몰랐어.'];
+export const IDEAS = ['아니 근데 진짜로 배고파.', '이거 녹화되고 있는 거 아니지?', '우리 엄마한테는 비밀이다.', '와이파이 비밀번호가 뭐예요?', '어제 산 건데 벌써 고장 났어.', '제가 안 그랬는데요.', '일단 앉아서 얘기해.', '너 혹시 방귀 뀌었어?', '사장님이 미쳤어요!', '그건 제 전문 분야가 아닙니다.', '나 지금 되게 신나.', '양말이 또 한 짝만 없어.', '이 정도면 많이 참았다.', '계산은 네가 해.', '다시 한번 말해 줄래? 못 들은 걸로 할게.', '역시 나는 천재야.', '집에 가고 싶다.', '이거 반품 되나요?', '잠깐만, 전화 좀 받고.', '네? 제가요? 왜요?', '아무도 안 웃네.', '비 오는데 빨래 널었다!', '충전기 있는 사람!', '나 사실 너희 둘이 아는 사이인 줄 몰랐어.'];
 export function writeScreen(main, room, S) {
   const clip = room.clip(), mineIdx = Object.keys(S.writer).filter(i => S.writer[i] === room.me).map(Number), cv = h('canvas.screen'), st = new Stage(cv), wait = h('p.hint'); let sent = S.wrote.includes(room.me), bag = [];
   const ready = st.load(clip).then(() => mineIdx.length && st.seek((clip.lines[mineIdx[0]].s + clip.lines[mineIdx[0]].e) / 2)).catch(e => toast(e.message, true));
