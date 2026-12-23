@@ -2,6 +2,7 @@
 import { ctx, master, vols, makeBgm, i16Buffer, RATE } from './audio.js';
 import { SCENES, drawScene, sceneMusic, W, H } from './scenes.js';
 import { genreBgm, dress } from './genre.js';
+import { drawCues } from './cues.js';
 import { NA } from './fun.js';
 export const FONT = '"IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
 const cache = new Map();
@@ -17,11 +18,12 @@ export async function clipAudio(clip) {
 export const bgmOf = (clip, { orig, bed, gen }) => gen || (clip.bgm === 'ai' && bed ? bed : makeBgm(orig, clip.lines.filter(l => l.c !== NA), clip.bgm));
 export function takeBuffer(t) { return t.buf || (t.buf = i16Buffer(t.pcm)); }
 export function mouthOf(takes) {
-  return t => cid => {
+  const f = t => cid => {
     let m = 0;
     for (const k of takes) if (k.c === cid) { const i = Math.floor((t - k.start) * RATE); if (i < 0 || i >= k.pcm.length) continue; let s = 0; const e = Math.min(k.pcm.length, i + 700); for (let j = i; j < e; j += 4) s += (k.pcm[j] / 32767) ** 2; m = Math.max(m, Math.min(1, Math.sqrt(s / 175) * 5)); }
     return m;
   };
+  f.cues = takes.flatMap(k => (k.cues || []).map(x => [...x, k.c])); return f;
 }
 export const idleMouth = clip => t => cid => clip.lines.some(l => l.c === cid && t >= l.s && t < l.e) ? 0.35 + 0.35 * Math.sin(t * 19) + 0.25 * Math.sin(t * 31) : 0;
 export function drawSub(g, clip, t) {
@@ -38,6 +40,7 @@ export function paint(g, clip, t, src, mouth, subs) {
   }
   if (clip.genre) dress(g, clip.genre, t, clip.title);
   if (subs) drawSub(g, clip, t);
+  if (mouth?.cues?.length) drawCues(g, mouth.cues, t, W, FONT, clip.chars);
   if (clip.sting && t >= clip.sting.t) {   // 밈 장면의 마무리 자막
     const k = Math.min(1, (t - clip.sting.t) / 0.18), z = 1.5 - 0.5 * k; g.fillStyle = `rgba(0,0,0,${0.5 * k})`; g.fillRect(0, 0, W, H);
     g.save(); g.translate(W / 2, H / 2 + 20); g.rotate(-0.035); g.scale(z, z); g.globalAlpha = k; g.font = `400 84px "Black Han Sans", ${FONT}`; g.textAlign = 'center'; g.lineJoin = 'round'; g.lineWidth = 16; g.strokeStyle = '#000'; g.fillStyle = '#ffd23f'; g.strokeText(clip.sting.text, 0, 0, W - 120); g.fillText(clip.sting.text, 0, 0, W - 120); g.restore();

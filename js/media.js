@@ -30,26 +30,35 @@ export async function encodeAudio(buf) {
   output.addAudioTrack(src); await output.start(); await src.add(buf); src.close(); await output.finalize(); return new Blob([target.buffer], { type: 'audio/mp4' });
 }
 // 완성본을 MP4로 뽑는다
-export async function exportMovie(clip, bgm, takes, subs, onProgress) {
-  const M = await lib(), { v, a } = await codecs(M, W, H), target = new M.BufferTarget(), fps = 30;
+export const exportMovie = (clip, bgm, takes, subs, onProgress) => exportParts([{ clip, bgm, takes, subs, from: 0, to: clip.dur }], onProgress);
+// 여러 장면의 일부분을 차례로 이어 한 파일로 만든다. title이 있으면 앞에 제목 화면을 넣는다
+export async function exportParts(parts, onProgress) {
+  const M = await lib(), { v, a } = await codecs(M, W, H), target = new M.BufferTarget(), fps = 30, CARD = 1.4;
   const output = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target });
   const cv = new OffscreenCanvas(W, H), g = cv.getContext('2d');
   const vs = new M.CanvasSource(cv, { codec: v, bitrate: 4e6 }); output.addVideoTrack(vs, { frameRate: fps });
   let as = null; if (a) output.addAudioTrack(as = new M.AudioBufferSource({ codec: a, bitrate: 160e3 }));
   await output.start();
-  const off = new OfflineAudioContext(2, Math.ceil(clip.dur * 48000), 48000);
-  const put = (b, at, gain) => { const s = off.createBufferSource(), k = off.createGain(); s.buffer = b; k.gain.value = gain; s.connect(k).connect(off.destination); if (at < 0) s.start(0, -at); else s.start(at); };
-  if (bgm) put(bgm, 0, 0.8); for (const k of takes) put(takeBuffer(k), k.start, k.gain ?? 1);
-  const audio = (async () => { if (as) { await as.add(await off.startRendering()); as.close(); } })();
-  const mouth = mouthOf(takes), n = Math.floor(clip.dur * fps); let frames = null;
-  if (!clip.builtin) {
-    const input = new M.Input({ source: new M.BlobSource(clip.video), formats: M.ALL_FORMATS });
-    frames = new M.CanvasSink(await input.getPrimaryVideoTrack(), { poolSize: 2 }).canvasesAtTimestamps(Array.from({ length: n }, (_, i) => i / fps));
+  let at = 0; const plan = parts.map(p => { const card = p.title ? Math.round(CARD * fps) : 0, n = Math.max(1, Math.floor((Math.min(p.to, p.clip.dur) - p.from) * fps)), o = { ...p, card, n, at }; at += card + n; return o; }), total = at;
+  const off = new OfflineAudioContext(2, Math.ceil(total / fps * 48000), 48000);
+  for (const p of plan) {
+    const t0 = (p.at + p.card) / fps, end = t0 + p.n / fps;
+    const put = (b, rel, gain) => { let when = t0 + rel, o = 0; if (when < t0) { o = t0 - when; when = t0; } const d = Math.min(b.duration - o, end - when); if (d <= 0) return; const s = off.createBufferSource(), k = off.createGain(); s.buffer = b; k.gain.value = gain; s.connect(k).connect(off.destination); s.start(when, o, d); };
+    if (p.bgm) put(p.bgm, -p.from, 0.8); for (const k of p.takes) put(takeBuffer(k), k.start - p.from, k.gain ?? 1);
   }
-  let last = null;
-  for (let i = 0; i < n; i++) {
-    if (frames) { const f = await frames.next(); if (f.value) last = f.value.canvas; }
-    paint(g, clip, i / fps, last, mouth, subs); if (clip.film && i < fps * 4) { g.font = '500 22px sans-serif'; g.textAlign = 'left'; g.lineWidth = 5; g.strokeStyle = '#000'; g.fillStyle = '#fff'; const s = `장면: ${clip.film} ${clip.credit || '© Blender Foundation, CC BY 3.0'}`; g.strokeText(s, 24, 36); g.fillText(s, 24, 36); } await vs.add(i / fps, 1 / fps); if (i % 10 === 0) onProgress?.(i / n);
+  const audio = (async () => { if (as) { await as.add(await off.startRendering()); as.close(); } })();
+  for (const p of plan) {
+    const { clip } = p, mouth = mouthOf(p.takes); let frames = null, last = null;
+    for (let i = 0; i < p.card; i++) { g.fillStyle = '#10201f'; g.fillRect(0, 0, W, H); g.font = '400 64px "Black Han Sans", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ffd23f'; g.fillText(p.title, W / 2, H / 2, W - 120); g.textBaseline = 'alphabetic'; await vs.add((p.at + i) / fps, 1 / fps); }
+    if (!clip.builtin) {
+      const input = new M.Input({ source: new M.BlobSource(clip.video), formats: M.ALL_FORMATS });
+      frames = new M.CanvasSink(await input.getPrimaryVideoTrack(), { poolSize: 2 }).canvasesAtTimestamps(Array.from({ length: p.n }, (_, i) => p.from + i / fps));
+    }
+    for (let i = 0; i < p.n; i++) {
+      if (frames) { const f = await frames.next(); if (f.value) last = f.value.canvas; }
+      paint(g, clip, p.from + i / fps, last, mouth, p.subs); if (clip.film && i < fps * 4) { g.font = '500 22px sans-serif'; g.textAlign = 'left'; g.lineWidth = 5; g.strokeStyle = '#000'; g.fillStyle = '#fff'; const s = `장면: ${clip.film} ${clip.credit || '© Blender Foundation, CC BY 3.0'}`; g.strokeText(s, 24, 36); g.fillText(s, 24, 36); }
+      await vs.add((p.at + p.card + i) / fps, 1 / fps); if (i % 10 === 0) onProgress?.((p.at + p.card + i) / total);
+    }
   }
   vs.close(); await audio; await output.finalize();
   return new Blob([target.buffer], { type: 'video/mp4' });

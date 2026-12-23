@@ -7,7 +7,7 @@ export async function keepWork(clip, takes, subs, cast, cut) {
   const files = clip.builtin || clip.stock ? {} : { video: clip.video, bed: clip.bed };
   const { shots, ...meta } = metaOf(clip);
   await saveWork({ id: uid(12), at: Date.now(), title: clip.title + (cut ? ` ${cut}컷` : ''), clip: { ...meta, ...files }, subs, cast,
-    takes: takes.map(({ key, c, start, score, pcm }) => ({ key, c, start, score, pcm: pcm.slice() })) });
+    takes: takes.map(({ key, c, start, score, cues, pcm }) => ({ key, c, start, score, cues, pcm: pcm.slice() })) });
 }
 async function clipOf(w) {
   if (w.clip.builtin) return { ...builtinById(w.clip.id), lines: w.clip.lines, genre: w.clip.genre };

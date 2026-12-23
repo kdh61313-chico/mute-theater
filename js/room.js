@@ -5,6 +5,7 @@ import { FX } from './audio.js';
 import { SFX } from './sfx.js';
 import { cleanMeta, metaOf, unpackClip, packClip, stockFiles } from './store.js';
 import { GENRES } from './genre.js';
+import { CUES, cleanCues } from './cues.js';
 import { situation } from './improv.js';
 import { NA, narrator, narrate, plainClip } from './fun.js';
 import { builtinById } from './stage.js';
@@ -12,7 +13,7 @@ export const MAX = 8;
 export const MODES = { together: ['동시 녹음', '각자 따로 녹음하고, 상영회에서 처음 합쳐 들어요.'], story: ['이어 녹음', '대사 순서대로 한 명씩. 바로 앞 대사 소리만 듣고 이어가요.'], versus: ['맞대결', '한 배역을 두 명이 연기하고 투표로 승자를 가려요.'] };
 
 const GRACE = 25000;   // 끊긴 사람의 자리를 비워 두는 시간
-export const TWISTS = { mask: ['복면 배우', '배역을 비밀로 나누고 목소리도 바꿔요. 상영회가 끝나면 누가 누구였는지 맞혀요. 세 명부터.'], improv: ['즉흥극', '대사가 사라져요. 상황 카드와 나만 아는 속마음을 보고 마음대로 지어내요.'], script: ['대사 바꿔치기', '녹음 전에 서로의 대사를 몰래 새로 써요. 친구가 쓴 말을 그대로 연기해야 해요.'], genre: ['장르 바꾸기', '공포, 멜로, 속보처럼 음악과 화면이 통째로 바뀌어요. 장르는 시작할 때 뽑아요.'], narr: ['해설자 추가', '빈틈에 끼어드는 해설 배역이 생겨요. 배역이 모자랄 때도 좋아요.'], mission: ['비밀 미션', '저마다 몰래 연기 미션을 받아요. 정답은 결과에서 공개돼요.'], blind: ['눈 가리고 녹음', '화면 없이 대사 칸만 보고 녹음해요.'], fx: ['랜덤 목소리', '어떤 목소리로 바뀔지 상영회에서 처음 알게 돼요.'] };
+export const TWISTS = { mask: ['복면 배우', '배역을 비밀로 나누고 목소리도 바꿔요. 상영회가 끝나면 누가 누구였는지 맞혀요. 세 명부터.'], cue: ['감독 난입', '녹음 중에 연기 지시가 튀어나와요. 먼저 끝낸 친구도 지시를 보낼 수 있어요.'], improv: ['즉흥극', '대사가 사라져요. 상황 카드와 나만 아는 속마음을 보고 마음대로 지어내요.'], script: ['대사 바꿔치기', '녹음 전에 서로의 대사를 몰래 새로 써요. 친구가 쓴 말을 그대로 연기해야 해요.'], genre: ['장르 바꾸기', '공포, 멜로, 속보처럼 음악과 화면이 통째로 바뀌어요. 장르는 시작할 때 뽑아요.'], narr: ['해설자 추가', '빈틈에 끼어드는 해설 배역이 생겨요. 배역이 모자랄 때도 좋아요.'], mission: ['비밀 미션', '저마다 몰래 연기 미션을 받아요. 정답은 결과에서 공개돼요.'], blind: ['눈 가리고 녹음', '화면 없이 대사 칸만 보고 녹음해요.'], fx: ['랜덤 목소리', '어떤 목소리로 바뀔지 상영회에서 처음 알게 돼요.'] };
 const MISSIONS = ['사투리로 말하기', '처음부터 끝까지 속삭이기', '모든 대사를 울면서', '뉴스 앵커처럼', '문장 끝마다 “냥” 붙이기', '아주 느끼하게', '화를 꾹 참는 사람처럼', '세 살 아이처럼', '사극 말투로', '노래하듯이', '로봇처럼 또박또박', '홈쇼핑 진행자처럼', '잠에서 막 깬 목소리로', '군대 조교처럼', '웃음을 참으면서', '모든 대사를 질문처럼 끝 올리기', '축구 중계하듯이', '무서운 이야기 들려주듯이', '세상에서 제일 신난 사람처럼', '중간에 “아니 근데” 꼭 넣기', '코 막힌 목소리로', '첫사랑에게 말하듯이'];
 export function tasksOf(S) {
   const c = S.clip; if (!c) return [];
@@ -88,14 +89,14 @@ export class Room {
     } else if (meta.k === 'clip' && from === this.net.hostId) { const c = await unpackClip(new Blob([buf])); this.#store(c, { video: c.video, bed: c.bed }); this.#got(); this.ui.progress?.(1); }
     else if (meta.k === 'propose' && this.isHost) { const c = await unpackClip(new Blob([buf])); this.ui.proposed(c, this.name_(from)); }
   }
-  #keep(meta, pid, buf) { const f = s => this.alias[s] ? f(this.alias[s]) : s, id = f(pid), key = String(meta.key).replace(pid, id); this.takes.set(key, { key, c: meta.c, pid: id, start: +meta.start || 0, score: Math.max(0, Math.min(100, Math.round(+meta.score) || 0)), pcm: new Int16Array(buf) }); }
+  #keep(meta, pid, buf) { const f = s => this.alias[s] ? f(this.alias[s]) : s, id = f(pid), key = String(meta.key).replace(pid, id); this.takes.set(key, { key, c: meta.c, pid: id, start: +meta.start || 0, score: Math.max(0, Math.min(100, Math.round(+meta.score) || 0)), cues: cleanCues(meta.cues), pcm: new Int16Array(buf) }); }
   #fromHost(m) {
     if (m.t === 'state') { if (m.S.players.some(p => p.id === this.me)) this.#apply(m.S); }
     else if (m.t === 'full') { this.ui.ended(m.why); }
     else if (m.t === 'rename') this.#rename(m.from, m.to);
     else this.#event(m);
   }
-  #event(m) { if (m.t === 'go') this.ui.go(m.cut, m.again); if (m.t === 'react') this.ui.react(m.pid, m.e); if (m.t === 'sfx') this.ui.sfx(m.pid, m.id); if (m.t === 'chat') this.ui.chat(m.pid, m.name, m.text); }
+  #event(m) { if (m.t === 'go') this.ui.go(m.cut, m.again); if (m.t === 'react') this.ui.react(m.pid, m.e); if (m.t === 'cue') this.ui.cue(m.pid, m.i); if (m.t === 'sfx') this.ui.sfx(m.pid, m.id); if (m.t === 'chat') this.ui.chat(m.pid, m.name, m.text); }
   #rename(from, to) {
     this.alias[from] = to; for (const [k, t] of [...this.takes]) if (t.pid === from) { this.takes.delete(k); const key = k.replace(from, to); this.takes.set(key, { ...t, key, pid: to }); }
   }
@@ -208,7 +209,7 @@ export class Room {
     if (!['lobby', 'load'].includes(S.phase)) for (const k of this.takes.values()) this.#relay(k, pid);
     this.#all({ t: 'chat', pid: null, name: '', text: `${this.name_(pid)} 님이 다시 들어왔어요.` });
   }
-  #relay(k, id) { this.net.sendBin({ k: 'take', key: k.key, c: k.c, pid: k.pid, start: k.start, score: k.score, round: this.S.round }, k.pcm.buffer.slice(k.pcm.byteOffset, k.pcm.byteOffset + k.pcm.byteLength), id); }
+  #relay(k, id) { this.net.sendBin({ k: 'take', key: k.key, c: k.c, pid: k.pid, start: k.start, score: k.score, cues: k.cues, round: this.S.round }, k.pcm.buffer.slice(k.pcm.byteOffset, k.pcm.byteOffset + k.pcm.byteLength), id); }
   #gone(id) { const S = this.S; clearTimeout(this.timers[id]); delete this.keys[id]; if (!S.players.some(p => p.id === id)) return; const n = this.name_(id); S.players = S.players.filter(p => p.id !== id); delete S.picks[id]; if (S.phase === 'lobby') for (const c in S.cast) S.cast[c] = S.cast[c].map(p => p === id ? null : p); this.ui.toast(n + ' 님이 나갔어요.'); if (S.phase === 'vote' && this.#voted()) return this.#tally(); this.#next(); }
   #voted() { return this.S.players.filter(p => !p.late && !p.off).every(p => this.votes[p.id]); }
   async #handle(pid, m) {
@@ -230,6 +231,7 @@ export class Room {
       case 'loaded': if (S.phase === 'premiere') { p.ok = true; this.#tryGo(); } break;
       case 'vote': { const ok = v => S.players.some(q => q.id === v) && v !== pid ? v : null; if (S.phase === 'vote' && !p.late && !this.votes[pid]) { this.votes[pid] = { best: ok(m.best), fun: ok(m.fun), ab: ['A', 'B'].includes(m.ab) ? m.ab : null, who: S.twist.mask && m.who ? Object.fromEntries(S.clip.chars.filter(c => S.cast[c.id]?.[0] !== pid && S.players.some(q => q.id === m.who[c.id])).map(c => [c.id, m.who[c.id]])) : null }; S.voted.push(pid); if (this.#voted()) this.#tally(); else this.push(); } break; }
       case 'sfx': { const now = Date.now(); this.sfxAt ||= {}; if (!SFX.some(x => x[0] === m.id) || now - (this.sfxAt[pid] || 0) < 350) break; this.sfxAt[pid] = now; this.#all({ t: 'sfx', pid, id: m.id }); break; }
+      case 'cue': { const now = Date.now(); this.cueAt ||= {}; if (S.phase !== 'record' || !S.twist.cue || !CUES[m.i] || pending(S).some(t => t.pid === pid) || now - (this.cueAt[pid] || 0) < 3500) break; this.cueAt[pid] = now; this.#all({ t: 'cue', pid, i: +m.i }); break; }
       case 'react': if (typeof m.e === 'string' && m.e.length < 9) this.#all({ t: 'react', pid, e: m.e }); break;
       case 'chat': { const t = String(m.text || '').trim().slice(0, 200); if (t) this.#all({ t: 'chat', pid, name: p.name, text: t }); break; }
       case 'score': { const v = +m.v; if (!Number.isFinite(v)) break; const c = S.hs[m.g]; if (['react', 'seven', 'pop', 'nums'].includes(m.g) && (!c || (m.g === 'pop' ? v > c.v : v < c.v))) { S.hs[m.g] = { name: p.name, v }; this.push(); } break; }
